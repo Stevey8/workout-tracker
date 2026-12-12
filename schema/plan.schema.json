@@ -34,6 +34,24 @@
     "date": { "type": "string", "format": "date" },
     "count": { "type": "integer", "minimum": 1 },
     "positive": { "type": "number", "exclusiveMinimum": 0 },
+    "reps": {
+      "description": "a whole number from 1, {min, max}, or 'amrap'",
+      "anyOf": [
+        { "$ref": "#/$defs/count" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min", "max"],
+          "properties": {
+            "min": { "$ref": "#/$defs/count" },
+            "max": { "$ref": "#/$defs/count" }
+          }
+        },
+        { "const": "amrap" }
+      ]
+    },
+    "load": { "type": ["number", "null"], "minimum": 0 },
+    "unit": { "enum": ["lb", "kg", "bw", null] },
     "session": {
       "type": "object",
       "additionalProperties": false,
@@ -63,7 +81,8 @@
         { "$ref": "#/$defs/rx_hold" },
         { "$ref": "#/$defs/rx_contacts" },
         { "$ref": "#/$defs/rx_distance" },
-        { "$ref": "#/$defs/rx_drill" }
+        { "$ref": "#/$defs/rx_drill" },
+        { "$ref": "#/$defs/rx_carry" }
       ]
     },
     "rx_strength": {
@@ -73,9 +92,13 @@
       "properties": {
         "type": { "const": "strength" },
         "sets": { "$ref": "#/$defs/count" },
-        "reps": { "$ref": "#/$defs/count" },
-        "load": { "type": "number", "minimum": 0 },
-        "unit": { "enum": ["lb", "kg", "bw"] },
+        "reps": { "$ref": "#/$defs/reps" },
+        "load": { "$ref": "#/$defs/load" },
+        "unit": { "$ref": "#/$defs/unit" },
+        "load_basis": {
+          "description": "Defaults to load_basis of the exercise in the catalog.",
+          "enum": ["per_side", "per_hand", "total"]
+        },
         "rule": { "type": "string" }
       }
     },
@@ -97,11 +120,12 @@
       "properties": {
         "type": { "const": "contacts" },
         "sets": { "$ref": "#/$defs/count" },
-        "reps": { "$ref": "#/$defs/count" },
+        "reps": { "$ref": "#/$defs/reps" },
         "per_side": { "type": "boolean" }
       }
     },
     "rx_distance": {
+      "description": "Cardio only. The validator checks the category of the exercise.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "sets"],
@@ -120,9 +144,22 @@
       "properties": {
         "type": { "const": "drill" },
         "sets": { "$ref": "#/$defs/count" },
-        "reps": { "$ref": "#/$defs/count" },
+        "reps": { "$ref": "#/$defs/reps" },
         "seconds": { "$ref": "#/$defs/positive" },
         "cue": { "type": "string" }
+      }
+    },
+    "rx_carry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "sets"],
+      "properties": {
+        "type": { "const": "carry" },
+        "sets": { "$ref": "#/$defs/count" },
+        "load": { "$ref": "#/$defs/load" },
+        "unit": { "$ref": "#/$defs/unit" },
+        "meters": { "$ref": "#/$defs/positive" },
+        "seconds": { "$ref": "#/$defs/positive" }
       }
     }
   }

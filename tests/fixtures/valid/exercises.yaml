@@ -4,31 +4,45 @@ exercises:
     name: Sample Lift
     category: squat
     equipment: [sample_bar]
-    load_convention: total
+    load_basis: per_side
+    default_implement: barbell
     unilateral: false
-    ref: {url: "https://example.com/video", t: 21:00}
+    refs:
+      - {url: "https://example.com/video", t: 21:00, kind: video, note: Sample note.}
+      - url: https://example.com/article
     cue: Sample cue.
   - id: sample_hold
     name: Sample Hold
     category: core
     equipment: []
-    load_convention: bodyweight
+    load_basis: bodyweight
+    default_implement: bodyweight
     unilateral: true
   - id: sample_jump
     name: Sample Jump
     category: plyo
     equipment: []
-    load_convention: bodyweight
+    load_basis: bodyweight
+    default_implement: bodyweight
     unilateral: false
   - id: sample_run
     name: Sample Run
     category: cardio
     equipment: []
-    load_convention: none
+    load_basis: none
+    default_implement: bodyweight
     unilateral: false
   - id: sample_drill
     name: Sample Drill
     category: mobility
     equipment: []
-    load_convention: none
+    load_basis: none
+    default_implement: bodyweight
     unilateral: true
+  - id: sample_carry
+    name: Sample Carry
+    category: carry
+    equipment: [sample_bell]
+    load_basis: per_hand
+    default_implement: kettlebell
+    unilateral: false

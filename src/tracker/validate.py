@@ -7,6 +7,7 @@ Stages run in order and stop at the first one that fails:
 """
 
 import json
+import math
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -70,7 +71,17 @@ def _construct_int(loader: PlanLoader, node: yaml.ScalarNode) -> int | str:
     return node.value if ":" in node.value else loader.construct_yaml_int(node)
 
 
+def _construct_float(loader: PlanLoader, node: yaml.ScalarNode) -> float:
+    value = loader.construct_yaml_float(node)
+    if not math.isfinite(value):  # JSON has no .nan or .inf
+        raise yaml.constructor.ConstructorError(
+            None, None, f"{node.value} is not a finite number", node.start_mark
+        )
+    return value
+
+
 PlanLoader.add_constructor("tag:yaml.org,2002:int", _construct_int)
+PlanLoader.add_constructor("tag:yaml.org,2002:float", _construct_float)
 
 
 def load_yaml(path: Path) -> Any:
@@ -82,7 +93,10 @@ def load_yaml(path: Path) -> Any:
 
 
 def _explain(error: ValidationError) -> Iterator[str]:
-    """Replace a vague `oneOf` failure with the errors that matter."""
+    """Replace a vague `oneOf` or `anyOf` failure with the errors that matter."""
+    if error.validator == "anyOf":
+        yield f"{error.json_path}: {error.instance!r} is not {error.schema['description']}"
+        return
     if error.validator != "oneOf":
         yield f"{error.json_path}: {error.message}"
         return
@@ -139,16 +153,25 @@ def check_catalog(catalog: dict) -> list[str]:
 
 
 def check_references(plan: dict, catalog: dict) -> list[str]:
-    """Exercise and session references resolve, and order is unique per session."""
+    """References resolve, and the rules that a JSON Schema cannot express hold."""
     errors = []
-    known = {exercise["id"] for exercise in catalog["exercises"]}
+    categories = {exercise["id"]: exercise["category"] for exercise in catalog["exercises"]}
 
     for session_id, session in plan["sessions"].items():
         seen: dict[int, int] = {}
         for index, item in enumerate(session["items"]):
             where = f"$.sessions.{session_id}.items[{index}]"
-            if item["exercise_id"] not in known:
-                errors.append(f"{where}.exercise_id: unknown exercise {item['exercise_id']!r}")
+            exercise_id, rx = item["exercise_id"], item["rx"]
+            if exercise_id not in categories:
+                errors.append(f"{where}.exercise_id: unknown exercise {exercise_id!r}")
+            elif rx["type"] == "distance" and categories[exercise_id] != "cardio":
+                errors.append(
+                    f"{where}.rx.type: distance is for cardio only, "
+                    f"{exercise_id!r} is {categories[exercise_id]}"
+                )
+            reps = rx.get("reps")
+            if isinstance(reps, dict) and reps["min"] > reps["max"]:
+                errors.append(f"{where}.rx.reps: min {reps['min']} is above max {reps['max']}")
             first = seen.setdefault(item["order"], index)
             if first != index:
                 errors.append(

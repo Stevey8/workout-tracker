@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tracker.cli import main
 from tracker.validate import load_yaml, validate
@@ -23,7 +24,7 @@ BAD_PLANS = [
         "wrong_rx_type",
         "schema",
         "$.sessions.a.items[0].rx.type: 'no_such_type' is not one of "
-        "['strength', 'hold', 'contacts', 'distance', 'drill']",
+        "['strength', 'hold', 'contacts', 'distance', 'drill', 'carry']",
     ),
     (
         "distance_meters_and_minutes",
@@ -35,6 +36,10 @@ BAD_PLANS = [
         "references",
         "$.sessions.a.items[0].exercise_id: unknown exercise 'no_such_exercise'",
     ),
+    ("bad_reps", "schema", "$.sessions.a.items[0].rx.reps: '8-10' is not a whole number from 1"),
+    ("bad_unit", "schema", "$.sessions.a.items[0].rx.unit: 'stone' is not one of"),
+    ("reps_min_above_max", "references", "$.sessions.a.items[0].rx.reps: min 10 is above max 8"),
+    ("distance_not_cardio", "references", "$.sessions.a.items[0].rx.type: distance is for cardio"),
     ("duplicate_order", "references", "$.sessions.a.items[1].order: duplicate order 1"),
     ("missing_session", "references", "$.schedule[0].session: unknown session 'no_such_session'"),
 ]
@@ -93,6 +98,14 @@ def test_loader_keeps_dates_and_video_timestamps_as_text(tmp_path):
     path = tmp_path / "sample.yaml"
     path.write_text("date: 2026-01-01\nt: 21:00\ncount: 3\n")
     assert load_yaml(path) == {"date": "2026-01-01", "t": "21:00", "count": 3}
+
+
+@pytest.mark.parametrize("value", [".nan", ".inf"])
+def test_loader_rejects_numbers_json_cannot_hold(tmp_path, value):
+    path = tmp_path / "sample.yaml"
+    path.write_text(f"load: {value}\n")
+    with pytest.raises(yaml.YAMLError, match="not a finite number"):
+        load_yaml(path)
 
 
 def test_cli_exit_codes(capsys):

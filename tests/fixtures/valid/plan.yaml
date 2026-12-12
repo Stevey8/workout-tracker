@@ -33,6 +33,18 @@ sessions:
       - exercise_id: sample_drill
         order: 6
         rx: {type: drill, reps: 5, cue: Sample cue.}
+      - exercise_id: sample_carry
+        order: 7
+        rx: {type: carry, sets: 2, load: 10, unit: kg, meters: 20}
+      - exercise_id: sample_carry
+        order: 8
+        rx: {type: carry, sets: 2, seconds: 30}
+      - exercise_id: sample_lift
+        order: 9
+        rx: {type: strength, sets: 3, reps: {min: 8, max: 10}, load: null, unit: null, load_basis: total}
+      - exercise_id: sample_jump
+        order: 10
+        rx: {type: strength, sets: 1, reps: amrap, load: null, unit: bw}
   pending:
     notes: TBD
     items: []
