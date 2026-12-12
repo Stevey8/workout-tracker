@@ -16,6 +16,10 @@ from tracker.validate import REPO_ROOT
 MIGRATIONS_DIR = REPO_ROOT / "sql" / "migrations"
 VIEWS_DIR = REPO_ROOT / "sql" / "views"
 
+# Views that no longer have a file. Older databases may still have them, and they
+# would block dropping the views they depend on. The newest goes first.
+RETIRED_VIEWS = ["v_last_session"]
+
 # Any constant works, it only has to be the same for every run.
 MIGRATE_LOCK = 7_203_114
 
@@ -56,8 +60,8 @@ def migrate(
         done = {row[0] for row in conn.execute("select version from schema_migrations")}
 
         # Views go first: a migration cannot change a column that a view uses.
-        for path in reversed(views):
-            name = path.stem.split("_", 1)[1]  # 01_v_sets.sql -> v_sets
+        current = [path.stem.split("_", 1)[1] for path in views]  # 01_v_sets.sql -> v_sets
+        for name in RETIRED_VIEWS + current[::-1]:
             conn.execute(sql.SQL("drop view if exists {}").format(sql.Identifier(name)))
         for path in sorted(migrations_dir.glob("*.sql")):
             if path.stem not in done:
@@ -87,18 +91,15 @@ def load_exercises(conn: psycopg.Connection, catalog: dict[str, Any]) -> Catalog
             conn.execute(
                 """
                 insert into exercises (
-                    id, name, category, equipment, load_basis,
-                    default_implement, unilateral, refs, cue, active
+                    id, name, category, equipment, unilateral, refs, cue, active
                 ) values (
-                    %(id)s, %(name)s, %(category)s, %(equipment)s::text[], %(load_basis)s,
-                    %(default_implement)s, %(unilateral)s, %(refs)s, %(cue)s, true
+                    %(id)s, %(name)s, %(category)s, %(equipment)s::text[],
+                    %(unilateral)s, %(refs)s, %(cue)s, true
                 )
                 on conflict (id) do update set
                     name = excluded.name,
                     category = excluded.category,
                     equipment = excluded.equipment,
-                    load_basis = excluded.load_basis,
-                    default_implement = excluded.default_implement,
                     unilateral = excluded.unilateral,
                     refs = excluded.refs,
                     cue = excluded.cue,

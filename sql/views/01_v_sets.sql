@@ -1,5 +1,6 @@
 -- Sets with their exercise and implement, and loads in lb.
--- A set without its own load_basis or implement uses the exercise's default.
+-- load_basis and implement_id are used as logged, without any default.
+-- A bw load is an offset from an unknown bodyweight, so it has no load_lb.
 create view v_sets with (security_invoker = true) as
 select
     s.id,
@@ -15,13 +16,14 @@ select
     s.distance_m,
     s.load,
     s.unit,
-    b.load_basis,
-    i.id as implement_id,
+    s.load_basis,
+    s.implement_id,
     i.base_weight_lb,
     l.load_lb,
-    case b.load_basis
+    case s.load_basis
         when 'per_side' then 2 * l.load_lb + i.base_weight_lb  -- null if the base is unknown
-        when 'per_hand' then l.load_lb
+        when 'per_hand' then
+            case when s.side in ('left', 'right') or e.unilateral then 1 else 2 end * l.load_lb
         when 'total' then l.load_lb
     end as total_load_lb,
     s.rpe,
@@ -30,10 +32,7 @@ select
     s.created_at
 from sets as s
 inner join exercises as e on s.exercise_id = e.id
-inner join implements as i on coalesce(s.implement_id, e.default_implement) = i.id
-cross join lateral (
-    select coalesce(s.load_basis, e.load_basis) as load_basis
-) as b
+left join implements as i on s.implement_id = i.id
 cross join lateral (
     select
         case s.unit
