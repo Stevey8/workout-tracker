@@ -1,0 +1,18 @@
+# Exercise catalog. Plans refer to these entries by `id`.
+# Contract: schema/exercises.schema.json
+#
+# Each entry has these fields:
+#   id               unique lowercase slug (a-z, 0-9, _)
+#   name             display name
+#   category         squat | hinge | lunge | plyo | core | rotational | carry |
+#                    upper_push | upper_pull | arm_care | mobility |
+#                    spinal_hygiene | throwing_drill | med_ball | cardio
+#   equipment        list of strings, may be empty
+#   load_convention  per_side | per_hand | total | bodyweight | none
+#   unilateral       true | false
+#   ref              optional {url, t}, t is a video timestamp like "21:00"
+#   cue              optional short text
+#
+# Placeholder: the real catalog is added in a later pass.
+
+exercises: []

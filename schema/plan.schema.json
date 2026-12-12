@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Monthly training plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "start", "end", "schedule", "sessions"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$" },
+    "start": { "$ref": "#/$defs/date" },
+    "end": { "$ref": "#/$defs/date" },
+    "phase": { "type": "string" },
+    "goals": { "type": "array", "items": { "type": "string" } },
+    "schedule": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["day", "session"],
+        "properties": {
+          "day": { "enum": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] },
+          "session": { "type": "string" }
+        }
+      }
+    },
+    "sessions": {
+      "description": "Map of session id to session.",
+      "type": "object",
+      "propertyNames": { "type": "string" },
+      "additionalProperties": { "$ref": "#/$defs/session" }
+    },
+    "notes": { "type": "string" }
+  },
+  "$defs": {
+    "date": { "type": "string", "format": "date" },
+    "count": { "type": "integer", "minimum": 1 },
+    "positive": { "type": "number", "exclusiveMinimum": 0 },
+    "session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": {
+        "warmup": { "type": "string" },
+        "cooldown": { "type": "string" },
+        "notes": { "type": "string" },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/item" } }
+      }
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["exercise_id", "order", "rx"],
+      "properties": {
+        "exercise_id": { "type": "string" },
+        "order": { "$ref": "#/$defs/count" },
+        "rx": { "$ref": "#/$defs/rx" },
+        "notes": { "type": "string" }
+      }
+    },
+    "rx": {
+      "description": "The prescription. `type` selects exactly one branch.",
+      "oneOf": [
+        { "$ref": "#/$defs/rx_strength" },
+        { "$ref": "#/$defs/rx_hold" },
+        { "$ref": "#/$defs/rx_contacts" },
+        { "$ref": "#/$defs/rx_distance" },
+        { "$ref": "#/$defs/rx_drill" }
+      ]
+    },
+    "rx_strength": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "sets", "reps", "load", "unit"],
+      "properties": {
+        "type": { "const": "strength" },
+        "sets": { "$ref": "#/$defs/count" },
+        "reps": { "$ref": "#/$defs/count" },
+        "load": { "type": "number", "minimum": 0 },
+        "unit": { "enum": ["lb", "kg", "bw"] },
+        "rule": { "type": "string" }
+      }
+    },
+    "rx_hold": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "sets", "seconds", "per_side"],
+      "properties": {
+        "type": { "const": "hold" },
+        "sets": { "$ref": "#/$defs/count" },
+        "seconds": { "$ref": "#/$defs/positive" },
+        "per_side": { "type": "boolean" }
+      }
+    },
+    "rx_contacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "sets", "reps", "per_side"],
+      "properties": {
+        "type": { "const": "contacts" },
+        "sets": { "$ref": "#/$defs/count" },
+        "reps": { "$ref": "#/$defs/count" },
+        "per_side": { "type": "boolean" }
+      }
+    },
+    "rx_distance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "sets"],
+      "oneOf": [{ "required": ["meters"] }, { "required": ["minutes"] }],
+      "properties": {
+        "type": { "const": "distance" },
+        "sets": { "$ref": "#/$defs/count" },
+        "meters": { "$ref": "#/$defs/positive" },
+        "minutes": { "$ref": "#/$defs/positive" }
+      }
+    },
+    "rx_drill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "const": "drill" },
+        "sets": { "$ref": "#/$defs/count" },
+        "reps": { "$ref": "#/$defs/count" },
+        "seconds": { "$ref": "#/$defs/positive" },
+        "cue": { "type": "string" }
+      }
+    }
+  }
+}

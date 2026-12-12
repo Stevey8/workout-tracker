@@ -1,0 +1,11 @@
+# Monthly plan, December 2026.
+# Contract: schema/plan.schema.json
+# Check it with: tracker validate plans/2026-12.yaml
+#
+# Placeholder: the real plan is added in a later pass.
+
+id: "2026-12"
+start: 2026-12-01
+end: 2026-12-31
+schedule: []
+sessions: {}
