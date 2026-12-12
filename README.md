@@ -2,8 +2,8 @@
 
 A personal workout tracker. Monthly training plans are YAML documents in Git,
 which is the source of truth, and every change is checked against a schema and
-the exercise catalog. Logging completed workouts to Postgres is planned and not
-part of the repo yet.
+the exercise catalog. Postgres holds a loaded copy of both, next to the log of
+completed workouts. There is no command for logging workouts yet.
 
 ## Layout
 
@@ -11,9 +11,13 @@ part of the repo yet.
 plans/                   one YAML plan per month
 exercises.yaml           exercise catalog, referenced by the plans
 schema/                  JSON Schemas (Draft 2020-12) for both files
-src/tracker/             validator and `tracker` command
+sql/migrations/          numbered migrations, each applied once
+sql/views/               views, recreated by every migrate
+src/tracker/             validator, database code and `tracker` command
 tests/                   tests, with made-up fixtures (one per broken rule)
-docs/QUESTIONS.md        open design questions
+docs/QUESTIONS.md        design questions, open and resolved
+TODO.md                  left out of v1
+docker-compose.yml       local Postgres 16
 .github/workflows/       CI
 ```
 
@@ -29,7 +33,7 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-Keep the `-e`: the validator reads the schemas from this checkout.
+Keep the `-e`: the schemas and SQL are read from this checkout.
 
 ## Validate a plan
 
@@ -48,10 +52,50 @@ in order, stopping at the first one that fails:
 Options: `--until yaml|schema|references` stops after a stage, and
 `--exercises PATH` uses another catalog.
 
+The `references` stage also checks that `min` is not above `max` in a rep range,
+and that `distance` is only used with cardio exercises.
+
+## Database
+
+Needs Postgres 15 or newer, and is tested on 16. For a local one, with Docker:
+
+```sh
+cp .env.example .env
+docker compose up -d --wait
+tracker db migrate
+tracker load exercises
+tracker load plan plans/2026-12.yaml
+```
+
+| Variable | Used by | Meaning |
+| --- | --- | --- |
+| `DATABASE_URL` | `tracker` | Database to use. The environment wins over `.env`. |
+| `TEST_DATABASE_URL` | `pytest` | Server for tests. Default: the Docker one. |
+
+Never commit `.env`.
+
+- `tracker db migrate` applies pending migrations and recreates the views, in one
+  transaction. Running it again is safe. Do not edit a migration that has been
+  applied, add a new one.
+- `tracker load exercises` upserts the catalog. Exercises missing from the YAML
+  become inactive and are never deleted.
+- `tracker load plan FILE` upserts the plan with the current commit. It warns if
+  the file has uncommitted changes.
+
+Both load commands validate first and load nothing if that fails.
+
+All tables have row level security without policies, so only their owner can read
+them. This keeps them out of Supabase's public API. A different database role
+would see no rows until you add a policy for it.
+
 ## Tests and linting
 
 ```sh
-pytest
+pytest                 # everything
+pytest -m "not db"     # without a database
 ruff check .
-yamllint --strict plans exercises.yaml .github/workflows
+yamllint --strict plans exercises.yaml .github/workflows docker-compose.yml
 ```
+
+Database tests create and drop their own databases on the test server, and never
+use `DATABASE_URL`. They are skipped if the local server is not running.
