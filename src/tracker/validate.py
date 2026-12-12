@@ -188,35 +188,51 @@ def check_references(plan: dict, catalog: dict) -> list[str]:
 # --- all stages --------------------------------------------------------------
 
 
+def _read(paths: list[Path]) -> tuple[list[Any], list[str]]:
+    """Parse every file, collecting the errors of all of them."""
+    documents, errors = [], []
+    for path in paths:
+        try:
+            documents.append(load_yaml(path))
+        except (OSError, yaml.YAMLError) as exc:
+            errors.append(f"{path}: {exc}")
+    return documents, errors
+
+
+def _prefixed(path: Path, messages: list[str]) -> list[str]:
+    return [f"{path}: {message}" for message in messages]
+
+
 def validate(
     plan_path: Path, exercises_path: Path = DEFAULT_EXERCISES, until: str = STAGES[-1]
 ) -> Result:
-    """Run the stages in order, up to and including `until`."""
-    plan_path, exercises_path = Path(plan_path), Path(exercises_path)
-
-    documents = {}
-    errors = []
-    for path in (plan_path, exercises_path):
-        try:
-            documents[path] = load_yaml(path)
-        except (OSError, yaml.YAMLError) as exc:
-            errors.append(f"{path}: {exc}")
+    """Run the stages in order on a plan and its catalog, up to and including `until`."""
+    documents, errors = _read([plan_path, exercises_path])
     if errors:
         return Result("yaml", errors)
     if until == "yaml":
         return Result()
-    plan, catalog = documents[plan_path], documents[exercises_path]
+    plan, catalog = documents
 
-    def prefixed(path: Path, messages: list[str]) -> list[str]:
-        return [f"{path}: {message}" for message in messages]
-
-    errors = prefixed(plan_path, check_schema(plan, "plan.schema.json"))
-    errors += prefixed(exercises_path, check_schema(catalog, "exercises.schema.json"))
+    errors = _prefixed(plan_path, check_schema(plan, "plan.schema.json"))
+    errors += _prefixed(exercises_path, check_schema(catalog, "exercises.schema.json"))
     if errors:
         return Result("schema", errors)
     if until == "schema":
         return Result()
 
-    errors = prefixed(plan_path, check_references(plan, catalog))
-    errors += prefixed(exercises_path, check_catalog(catalog))
+    errors = _prefixed(plan_path, check_references(plan, catalog))
+    errors += _prefixed(exercises_path, check_catalog(catalog))
     return Result("references", errors) if errors else Result()
+
+
+def validate_catalog(exercises_path: Path = DEFAULT_EXERCISES) -> Result:
+    """Run every stage on the catalog alone."""
+    documents, errors = _read([exercises_path])
+    if errors:
+        return Result("yaml", errors)
+    if errors := _prefixed(exercises_path, check_schema(documents[0], "exercises.schema.json")):
+        return Result("schema", errors)
+    if errors := _prefixed(exercises_path, check_catalog(documents[0])):
+        return Result("references", errors)
+    return Result()
