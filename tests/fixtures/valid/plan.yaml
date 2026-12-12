@@ -16,7 +16,7 @@ sessions:
     items:
       - exercise_id: sample_lift
         order: 1
-        rx: {type: strength, sets: 3, reps: 5, load: 1.5, unit: kg, rule: Sample rule.}
+        rx: {type: strength, sets: 3, reps: 5, load: 1.5, unit: kg, implement: barbell, load_basis: per_side, rule: Sample rule.}
         notes: Sample item notes.
       - exercise_id: sample_hold
         order: 2
@@ -35,7 +35,7 @@ sessions:
         rx: {type: drill, reps: 5, cue: Sample cue.}
       - exercise_id: sample_carry
         order: 7
-        rx: {type: carry, sets: 2, load: 10, unit: kg, meters: 20}
+        rx: {type: carry, sets: 2, load: 10, unit: kg, implement: kettlebell, load_basis: per_hand, meters: 20}
       - exercise_id: sample_carry
         order: 8
         rx: {type: carry, sets: 2, seconds: 30}
@@ -44,7 +44,7 @@ sessions:
         rx: {type: strength, sets: 3, reps: {min: 8, max: 10}, load: null, unit: null, load_basis: total}
       - exercise_id: sample_jump
         order: 10
-        rx: {type: strength, sets: 1, reps: amrap, load: null, unit: bw}
+        rx: {type: strength, sets: 1, reps: amrap, load: -30, unit: bw}
   pending:
     notes: TBD
     items: []

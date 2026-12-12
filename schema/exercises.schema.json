@@ -15,15 +15,7 @@
     "exercise": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "id",
-        "name",
-        "category",
-        "equipment",
-        "load_basis",
-        "default_implement",
-        "unilateral"
-      ],
+      "required": ["id", "name", "category", "equipment", "unilateral"],
       "properties": {
         "id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
         "name": { "type": "string", "minLength": 1 },
@@ -46,23 +38,24 @@
             "cardio"
           ]
         },
-        "equipment": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-        "load_basis": { "enum": ["per_side", "per_hand", "total", "bodyweight", "none"] },
-        "default_implement": {
-          "description": "Same ids as the implements table in sql/migrations.",
-          "enum": [
-            "barbell",
-            "ez_bar",
-            "trap_bar",
-            "dumbbell",
-            "kettlebell",
-            "cable",
-            "machine",
-            "plate",
-            "med_ball",
-            "band",
-            "bodyweight"
-          ]
+        "equipment": {
+          "description": "Implements it can use. Same ids as the implements table.",
+          "type": "array",
+          "items": {
+            "enum": [
+              "barbell",
+              "ez_bar",
+              "trap_bar",
+              "dumbbell",
+              "kettlebell",
+              "cable",
+              "machine",
+              "plate",
+              "med_ball",
+              "band",
+              "bodyweight"
+            ]
+          }
         },
         "unilateral": { "type": "boolean" },
         "refs": {

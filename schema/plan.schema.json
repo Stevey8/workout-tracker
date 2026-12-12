@@ -50,8 +50,32 @@
         { "const": "amrap" }
       ]
     },
-    "load": { "type": ["number", "null"], "minimum": 0 },
+    "load": {
+      "description": "With unit bw a signed offset from bodyweight, null or 0 is plain bodyweight.",
+      "type": ["number", "null"]
+    },
     "unit": { "enum": ["lb", "kg", "bw", null] },
+    "only_bw_load_is_negative": {
+      "if": { "required": ["unit"], "properties": { "unit": { "const": "bw" } } },
+      "else": { "properties": { "load": { "minimum": 0 } } }
+    },
+    "load_basis": { "enum": ["per_side", "per_hand", "total"] },
+    "implement": {
+      "description": "Same ids as the implements table. Left out: no implement.",
+      "enum": [
+        "barbell",
+        "ez_bar",
+        "trap_bar",
+        "dumbbell",
+        "kettlebell",
+        "cable",
+        "machine",
+        "plate",
+        "med_ball",
+        "band",
+        "bodyweight"
+      ]
+    },
     "session": {
       "type": "object",
       "additionalProperties": false,
@@ -89,16 +113,15 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "sets", "reps", "load", "unit"],
+      "allOf": [{ "$ref": "#/$defs/only_bw_load_is_negative" }],
       "properties": {
         "type": { "const": "strength" },
         "sets": { "$ref": "#/$defs/count" },
         "reps": { "$ref": "#/$defs/reps" },
         "load": { "$ref": "#/$defs/load" },
         "unit": { "$ref": "#/$defs/unit" },
-        "load_basis": {
-          "description": "Defaults to load_basis of the exercise in the catalog.",
-          "enum": ["per_side", "per_hand", "total"]
-        },
+        "implement": { "$ref": "#/$defs/implement" },
+        "load_basis": { "$ref": "#/$defs/load_basis" },
         "rule": { "type": "string" }
       }
     },
@@ -153,11 +176,14 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "sets"],
+      "allOf": [{ "$ref": "#/$defs/only_bw_load_is_negative" }],
       "properties": {
         "type": { "const": "carry" },
         "sets": { "$ref": "#/$defs/count" },
         "load": { "$ref": "#/$defs/load" },
         "unit": { "$ref": "#/$defs/unit" },
+        "implement": { "$ref": "#/$defs/implement" },
+        "load_basis": { "$ref": "#/$defs/load_basis" },
         "meters": { "$ref": "#/$defs/positive" },
         "seconds": { "$ref": "#/$defs/positive" }
       }

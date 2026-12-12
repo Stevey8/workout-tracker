@@ -38,6 +38,16 @@ BAD_PLANS = [
     ),
     ("bad_reps", "schema", "$.sessions.a.items[0].rx.reps: '8-10' is not a whole number from 1"),
     ("bad_unit", "schema", "$.sessions.a.items[0].rx.unit: 'stone' is not one of"),
+    (
+        "negative_load",
+        "schema",
+        "$.sessions.a.items[0].rx.load: -1 is less than the minimum of 0",
+    ),
+    (
+        "bad_implement",
+        "schema",
+        "$.sessions.a.items[0].rx.implement: 'no_such_implement' is not one of",
+    ),
     ("reps_min_above_max", "references", "$.sessions.a.items[0].rx.reps: min 10 is above max 8"),
     ("distance_not_cardio", "references", "$.sessions.a.items[0].rx.type: distance is for cardio"),
     ("duplicate_order", "references", "$.sessions.a.items[1].order: duplicate order 1"),
@@ -46,6 +56,11 @@ BAD_PLANS = [
 
 BAD_CATALOGS = [
     ("exercises_bad_slug", "schema", "$.exercises[0].id: 'Bad-Slug' does not match"),
+    (
+        "exercises_bad_equipment",
+        "schema",
+        "$.exercises[0].equipment[0]: 'no_such_implement' is not one of",
+    ),
     ("exercises_duplicate_id", "references", "$.exercises[1].id: duplicate id 'sample_lift'"),
 ]
 

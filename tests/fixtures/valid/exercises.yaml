@@ -3,9 +3,7 @@ exercises:
   - id: sample_lift
     name: Sample Lift
     category: squat
-    equipment: [sample_bar]
-    load_basis: per_side
-    default_implement: barbell
+    equipment: [barbell, ez_bar]
     unilateral: false
     refs:
       - {url: "https://example.com/video", t: 21:00, kind: video, note: Sample note.}
@@ -15,34 +13,24 @@ exercises:
     name: Sample Hold
     category: core
     equipment: []
-    load_basis: bodyweight
-    default_implement: bodyweight
     unilateral: true
   - id: sample_jump
     name: Sample Jump
     category: plyo
     equipment: []
-    load_basis: bodyweight
-    default_implement: bodyweight
     unilateral: false
   - id: sample_run
     name: Sample Run
     category: cardio
     equipment: []
-    load_basis: none
-    default_implement: bodyweight
     unilateral: false
   - id: sample_drill
     name: Sample Drill
     category: mobility
     equipment: []
-    load_basis: none
-    default_implement: bodyweight
     unilateral: true
   - id: sample_carry
     name: Sample Carry
     category: carry
-    equipment: [sample_bell]
-    load_basis: per_hand
-    default_implement: kettlebell
+    equipment: [kettlebell, dumbbell]
     unilateral: false

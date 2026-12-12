@@ -4,6 +4,4 @@ exercises:
     name: Sample Lift
     category: squat
     equipment: []
-    load_basis: per_side
-    default_implement: barbell
     unilateral: false
