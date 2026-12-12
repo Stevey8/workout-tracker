@@ -1,0 +1,11 @@
+# Breaks one rule: hold with the fields of contacts.
+id: "2026-01"
+start: 2026-01-01
+end: 2026-01-31
+schedule: [{day: Mon, session: a}]
+sessions:
+  a:
+    items:
+      - exercise_id: sample_hold
+        order: 1
+        rx: {type: hold, sets: 2, reps: 5, per_side: true}

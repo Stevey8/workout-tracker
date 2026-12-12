@@ -1,0 +1,38 @@
+# Made-up sample data for tests. Covers every rx type. Not a real plan.
+id: "2026-01"
+start: 2026-01-01
+end: 2026-01-31
+phase: sample
+goals: [sample goal]
+notes: Sample notes.
+schedule:
+  - {day: Mon, session: full}
+  - {day: Thu, session: pending}
+sessions:
+  full:
+    warmup: Sample warmup.
+    cooldown: Sample cooldown.
+    notes: Sample notes.
+    items:
+      - exercise_id: sample_lift
+        order: 1
+        rx: {type: strength, sets: 3, reps: 5, load: 1.5, unit: kg, rule: Sample rule.}
+        notes: Sample item notes.
+      - exercise_id: sample_hold
+        order: 2
+        rx: {type: hold, sets: 2, seconds: 10, per_side: true}
+      - exercise_id: sample_jump
+        order: 3
+        rx: {type: contacts, sets: 2, reps: 4, per_side: false}
+      - exercise_id: sample_run
+        order: 4
+        rx: {type: distance, sets: 1, meters: 100}
+      - exercise_id: sample_run
+        order: 5
+        rx: {type: distance, sets: 1, minutes: 2.5}
+      - exercise_id: sample_drill
+        order: 6
+        rx: {type: drill, reps: 5, cue: Sample cue.}
+  pending:
+    notes: TBD
+    items: []

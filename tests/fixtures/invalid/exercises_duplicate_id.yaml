@@ -1,0 +1,14 @@
+# Made-up sample data for tests. Breaks one rule: id is unique.
+exercises:
+  - id: sample_lift
+    name: Sample Lift
+    category: squat
+    equipment: []
+    load_convention: total
+    unilateral: false
+  - id: sample_lift
+    name: Sample Lift
+    category: squat
+    equipment: []
+    load_convention: total
+    unilateral: false

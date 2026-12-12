@@ -1,0 +1,34 @@
+# Made-up sample data for tests. Not a real catalog.
+exercises:
+  - id: sample_lift
+    name: Sample Lift
+    category: squat
+    equipment: [sample_bar]
+    load_convention: total
+    unilateral: false
+    ref: {url: "https://example.com/video", t: 21:00}
+    cue: Sample cue.
+  - id: sample_hold
+    name: Sample Hold
+    category: core
+    equipment: []
+    load_convention: bodyweight
+    unilateral: true
+  - id: sample_jump
+    name: Sample Jump
+    category: plyo
+    equipment: []
+    load_convention: bodyweight
+    unilateral: false
+  - id: sample_run
+    name: Sample Run
+    category: cardio
+    equipment: []
+    load_convention: none
+    unilateral: false
+  - id: sample_drill
+    name: Sample Drill
+    category: mobility
+    equipment: []
+    load_convention: none
+    unilateral: true

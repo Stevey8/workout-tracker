@@ -1,0 +1,14 @@
+# Breaks one rule: order is unique per session.
+id: "2026-01"
+start: 2026-01-01
+end: 2026-01-31
+schedule: [{day: Mon, session: a}]
+sessions:
+  a:
+    items:
+      - exercise_id: sample_lift
+        order: 1
+        rx: {type: strength, sets: 3, reps: 5, load: 1, unit: kg}
+      - exercise_id: sample_lift
+        order: 1
+        rx: {type: strength, sets: 3, reps: 5, load: 1, unit: kg}

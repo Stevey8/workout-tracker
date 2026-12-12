@@ -1,0 +1,11 @@
+# Breaks one rule: distance takes meters or minutes, not both.
+id: "2026-01"
+start: 2026-01-01
+end: 2026-01-31
+schedule: [{day: Mon, session: a}]
+sessions:
+  a:
+    items:
+      - exercise_id: sample_run
+        order: 1
+        rx: {type: distance, sets: 1, meters: 100, minutes: 2}

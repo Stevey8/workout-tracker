@@ -1,0 +1,8 @@
+# Made-up sample data for tests. Breaks one rule: id is not a slug.
+exercises:
+  - id: Bad-Slug
+    name: Sample Lift
+    category: squat
+    equipment: []
+    load_convention: total
+    unilateral: false
