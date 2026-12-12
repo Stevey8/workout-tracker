@@ -84,6 +84,31 @@ Never commit `.env`.
 
 Both load commands validate first and load nothing if that fails.
 
+### Logged sets
+
+The catalog only describes exercises. The implement and load basis are in the
+plan rx and on each set, and the views never fill them in. Whatever writes a set
+must copy missing ones from that day's plan rx. If the plan has none either, it
+leaves them null and reports it. Nothing in the repo writes sets yet.
+
+With `unit` `bw`, `load` is an offset from bodyweight: 25 is weighted, -30 is
+assisted, null or 0 is plain bodyweight.
+
+| View | Rows |
+| --- | --- |
+| `v_sets` | Each set with `load_lb` and `total_load_lb`. |
+| `v_last_performed` | Sets from the last time each exercise was done, per implement. |
+| `v_progress` | Top load, reps and volume per exercise, implement and date. |
+
+`total_load_lb` depends on the load basis:
+
+- `per_side`: 2 × load + base weight of the implement, null if that is unknown
+- `per_hand`: 2 × load, or 1 × load if the set has side left or right or the
+  exercise is unilateral
+- `total`: the load
+
+It is null for `bw` loads and for sets without a load basis.
+
 All tables have row level security without policies, so only their owner can read
 them. This keeps them out of Supabase's public API. A different database role
 would see no rows until you add a policy for it.

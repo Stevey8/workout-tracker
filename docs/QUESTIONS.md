@@ -9,8 +9,8 @@ number and state the decision.
 1. **Rep ranges.** Can `reps` be a range ("8-10") or AMRAP?
    **Resolved:** a whole number, `{min, max}`, or `amrap`.
 2. **Load for bodyweight.** With `unit: bw`, is `load` omitted, 0, added weight,
-   or a multiple of bodyweight? **Resolved:** `load` is a number or null. What a
-   number means with `bw` is still open, see 16.
+   or a multiple of bodyweight? **Resolved:** `load` is a number or null. With `bw` it
+   is an offset from bodyweight, see 16.
 3. **Unknown load.** How is a load written before it is known, or when it is
    relative (RPE, % of max)? **Resolved:** `load: null`, and `unit` may be null.
 4. **Loaded carries.** `distance` has no load, so a carry cannot state its
@@ -21,7 +21,7 @@ number and state the decision.
    does not. Do `reps` count per side when the exercise is `unilateral`?
    Now: undefined.
 6. **Match with the catalog.** Should an rx agree with the exercise, such as
-   `load_basis: none` never having a strength rx? Now: not checked.
+   its `implement` being in the `equipment` of the exercise? Now: not checked.
 
 ## Plan
 
@@ -53,27 +53,50 @@ number and state the decision.
 
 ## Loads (step 4)
 
-16. **Numbers with `bw`.** What does `load: 20, unit: bw` mean, and how is added
-    weight on a bodyweight exercise logged, such as a weighted pull-up?
-    Now: `bw` gives no `load_lb`. Added weight only gets a total when the set has
-    its own `load_basis`.
+16. **Numbers with `bw`.** What does `load: 20, unit: bw` mean?
+    **Resolved:** a signed offset from bodyweight. Null or 0 is plain bodyweight,
+    25 is weighted, -30 is assisted. Only `bw` loads may be negative. Absolute
+    loads need a bodyweight log, see TODO.md.
 17. **Load without a unit.** Should a number with `unit: null` be refused?
     Now: allowed in plans and in `sets`, and `load_lb` is null.
-18. **Load basis of a carry.** Only `strength` got `load_basis`. Does `carry` need
-    it too? Now: no, the basis of the exercise applies.
-19. **Volume per hand.** `per_hand` loads count as is, so two 50 lb dumbbells give
-    a volume of 50 per rep, not 100. Is that the number wanted in `v_progress`?
-20. **Exercises without an implement.** `default_implement` is required. What does
-    a run or a bike use? Now: one of the listed ids has to be picked.
-21. **Defaults of old sets.** A set logged without `load_basis` or `implement_id`
-    uses the exercise's current default in the views, so changing the catalog
-    changes history. Should logging always store both? Now: not required.
+18. **Load basis of a carry.** Does `carry` need `load_basis` too?
+    **Resolved:** yes, with 20 and 21. It is optional, like on `strength`.
+19. **Volume per hand.** Do two 50 lb dumbbells count as 50 or 100 per rep?
+    **Resolved:** 100. It is 50 when the set has side left or right, or when the
+    exercise is unilateral.
+20. **Exercises without an implement.** What does a run or a bike use?
+    **Resolved:** nothing. The catalog has no default implement, and
+    `sets.implement_id` null means no implement.
+21. **Defaults of old sets.** Should sets fall back to the catalog?
+    **Resolved:** no. The catalog is descriptive only. `implement` and
+    `load_basis` are in the plan rx and on each set. Whatever writes a set copies
+    missing ones from that day's plan rx. If the plan has none, it leaves them
+    null and flags it.
 
 ## Database (step 4)
 
 22. **Removed exercises without sets.** The spec covers those with sets. Now: every
     exercise missing from the YAML is deactivated, and none is ever deleted.
-23. **Skipped workouts.** Should `v_last_session` ignore them? Now: the latest
-    workout counts whatever its status, so a skipped one hides earlier sets.
+23. **Skipped workouts.** Do they count as a previous session?
+    **Resolved:** no, and neither does a workout without sets. Partial ones count.
 24. **Uncommitted plans.** Should `tracker load plan` refuse a file with
     uncommitted changes? Now: it warns and stores the current commit.
+25. **Per-exercise lookup.** How is the previous performance of an exercise found?
+    **Resolved:** `v_last_performed` replaces `v_last_session`. Per exercise and
+    implement, it gives the sets of the latest workout that has any, across all
+    sessions. Done is derived from having sets and is not stored.
+
+## Writing sets
+
+26. **Unit of `bw` offsets.** Is 25 with `unit: bw` in lb or kg? Now: not stored,
+    and the views do not convert it.
+27. **Same exercise twice in a session.** If the plan has it twice with different
+    implements, which rx does a logged set copy from? Now: undefined, as nothing
+    writes sets yet.
+    Set numbers also have to continue across implements, because
+    the unique constraint on `sets` does not include the implement.
+28. **No implement or unknown.** `sets.implement_id` null means no implement, but
+    also that the plan did not say. Should the flag from 21 be stored, and where?
+    Now: the two look the same in the database.
+29. **Other equipment.** `equipment` only takes implement ids. Should a bench,
+    rack or box be listed somewhere? Now: not possible.
