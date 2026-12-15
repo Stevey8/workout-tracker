@@ -1,12 +1,12 @@
 -- Tables, reference data, row level security and access.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(9);
+select plan(12);
 
 select tables_are(
     'public',
     array[
-        'tracking_profiles', 'exercises', 'exercise_relations', 'plans',
+        'load_types', 'laterality_types', 'relation_types', 'tracking_profiles', 'exercises', 'exercise_relations', 'plans',
         'plan_versions', 'workouts', 'brief_items', 'sets'
     ]
 );
@@ -21,6 +21,13 @@ select results_eq(
         ('hold', 'none', 'required', 'none', 'optional'),
         ('cardio', 'none', 'optional', 'optional', 'none')$$,
     'the 5 tracking profiles are reference data'
+);
+
+select results_eq(
+    $$select (select count(*)::int from load_types), (select count(*)::int from laterality_types),
+             (select count(*)::int from relation_types)$$,
+    $$values (12, 3, 3)$$,
+    'the lookup lists are reference data'
 );
 
 select is(
@@ -58,6 +65,18 @@ select throws_ok(
     $$insert into exercises (slug, name, tracking_profile_id)
       select 'no_laterality', 'No laterality', id from tracking_profiles limit 1$$,
     '23502', null, 'laterality is required'
+);
+
+-- Lookup values change with rows, and a rename reaches the rows that use it.
+insert into load_types (id) values ('sandbag');
+select lives_ok(
+    $$update exercises set laterality = 'per_side' where slug = 'sample'$$,
+    'a lookup value can be used'
+);
+update laterality_types set id = 'unilateral' where id = 'per_side';
+select is(
+    (select laterality from exercises where slug = 'sample'), 'unilateral',
+    'renaming a lookup value updates the rows that use it'
 );
 
 -- The API roles of Supabase have grants on the public schema.

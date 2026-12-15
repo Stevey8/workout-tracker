@@ -48,7 +48,7 @@ select throws_ok(
 select throws_ok(
     $$insert into exercise_relations (from_exercise_id, to_exercise_id, relation_type)
       values (pg_temp.ex('back_squat'), pg_temp.ex('front_squat'), 'variation')$$,
-    '22P02', null, 'relation types are limited to the enum'
+    '23503', null, 'relation types come from relation_types'
 );
 
 select throws_ok(

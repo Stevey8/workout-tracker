@@ -5,7 +5,7 @@ create extension if not exists pgtap with schema extensions;
 select no_plan();
 
 insert into exercises (slug, name, tracking_profile_id, laterality)
-select v.slug, v.name, p.id, v.laterality::laterality
+select v.slug, v.name, p.id, v.laterality
 from (values
     ('back_squat', 'Back squat', 'weight_reps', 'bilateral'),
     ('bulgarian_split_squat', 'Bulgarian split squat', 'weight_reps', 'per_side'),

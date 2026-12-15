@@ -33,6 +33,13 @@ exercise library  ->  plan  ->  pre-workout brief  ->  post-workout log
 | Brief | `workouts`, `brief_items` | One workout, stamped with a plan version, and its targets. |
 | Log | `sets` | One row per set actually performed. |
 
+### Lookup lists
+
+`load_types`, `laterality_types` and `relation_types` hold the allowed values of
+`load_type`, `laterality` and `relation_type` as rows, each with a description.
+Add, rename or delete a row to change them, with no migration. A rename updates
+the rows that use it; a value in use cannot be deleted.
+
 ### Tracking profiles
 
 A profile says how an exercise is measured. Each metric (`reps`, `duration`,
@@ -96,9 +103,8 @@ Briefs and sets store one load as two columns:
 - `load_lb`: the total external load in pounds. Bodyweight never counts. A barbell
   includes the bar, and a `dumbbell_pair` or `kettlebell_pair` counts both.
   Negative means assistance. Never 0.
-- `load_type`: `barbell`, `ez_bar`, `trap_bar`, `dumbbell_single`,
-  `dumbbell_pair`, `kettlebell_single`, `kettlebell_pair`, `cable`, `machine`,
-  `plate`, `weighted_vest_or_belt` or `band`.
+- `load_type`: one of the `load_types` rows, such as `barbell`, `dumbbell_pair`,
+  `machine` or `band`.
 
 Both null means no external load. Each needs the other, except that a band may
 have no `load_lb` when its resistance is unknown. Pounds only. Anything extra,
@@ -135,10 +141,12 @@ or write. This keeps them out of Supabase's public API until policies are added.
 
 ## Local setup
 
-Needs Docker and Node. The Supabase CLI runs through `npx`.
+Needs Docker and Node. The Supabase CLI runs through `npx`. The full local stack
+needs about 8 GB of Docker images; Postgres alone is 1.6 GB.
 
 ```sh
-npx supabase start     # local stack, database on port 54322
+# Postgres only, enough for the tests
+npx supabase start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 npx supabase db reset  # recreate the database from the migration
 npx supabase test db   # run the pgTAP tests
 npx supabase stop

@@ -1,37 +1,21 @@
 # Leg day
 
-Current leg day, kept here as notes until the real catalog and plan are filled
-in. Nothing reads this file.
+The current leg day, as notes. Nothing loads this file. All five exercises use
+the `weight_reps` tracking profile.
 
-Planned for December 2026, version 1 (`2026-12-v1`). No weekday chosen yet.
-Sets, reps and load are not part of the plan.
+| # | Exercise | slug | laterality |
+| --- | --- | --- | --- |
+| 1 | Squat | `squat` | bilateral |
+| 2 | Single-Leg Romanian Deadlift (SLRDL) | `single_leg_rdl` | per_side |
+| 3 | Seated Leg Curl, Single-Leg Eccentric | `seated_leg_curl_single_leg_eccentric` | alternate_side |
+| 4 | Bulgarian Split Squat | `bulgarian_split_squat` | per_side |
+| 5 | Lateral Lunge | `lateral_lunge` | alternate_side |
 
-## Exercises, in order
+The seated leg curl brings the pad down with both legs and lowers it with one,
+alternating legs, to focus on the eccentric.
 
-1. Squat
-   - id: squat
-   - category: squat
-   - equipment: barbell
-   - unilateral: no
-2. Single-Leg Romanian Deadlift (SLRDL)
-   - id: single_leg_rdl
-   - category: hinge
-   - equipment: dumbbell, kettlebell, barbell
-   - unilateral: yes
-3. Seated Leg Curl
-   - id: seated_leg_curl
-   - category: hinge (closest match, there is none for knee flexion)
-   - equipment: machine
-   - unilateral: no
-4. Bulgarian Split Squat
-   - id: bulgarian_split_squat
-   - category: lunge
-   - equipment: dumbbell, kettlebell, barbell, bodyweight
-   - unilateral: yes
-5. Lateral Lunge
-   - id: lateral_lunge
-   - category: lunge
-   - equipment: dumbbell, kettlebell, bodyweight
-   - unilateral: yes
+In a plan version this is one session:
 
-The full names, categories and equipment are guesses, still to be confirmed.
+```json
+{"sessions": {"leg": {"exercise_ids": [<ids of the 5 exercises, in order>]}}}
+```
