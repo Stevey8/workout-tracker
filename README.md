@@ -9,6 +9,7 @@ is no app yet: everything below is tables, views and functions.
 ```
 supabase/migrations/     the schema, one initial migration
 supabase/tests/          pgTAP tests
+supabase/scripts/        SQL run by hand, such as leg_day.sql (never run by Supabase)
 supabase/config.jsonc    local Supabase settings
 docs/schemas/            JSON Schema of a plan version body
 docs/TODO.md             left out of v1
@@ -159,7 +160,7 @@ needs about 8 GB of Docker images; Postgres alone is 1.6 GB.
 # Postgres only, enough for the tests
 npx supabase start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 npx supabase db reset  # recreate the database from the migration
-npx supabase test db   # run the pgTAP tests
+npx supabase test db   # run the pgTAP tests, on a freshly reset database
 npx supabase stop
 ```
 
