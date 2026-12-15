@@ -6,7 +6,7 @@ select plan(9);
 insert into exercises (slug, name, tracking_profile_id, laterality)
 select v.slug, v.slug, p.id, 'bilateral'
 from (values ('goblet_squat'), ('back_squat'), ('front_squat'), ('box_squat')) as v (slug)
-cross join tracking_profiles as p where p.slug = 'weight_reps';
+cross join ref_tracking_profiles as p where p.slug = 'weight_reps';
 
 create function pg_temp.ex(text) returns bigint language sql as
 $$ select id from public.exercises where slug = $1 $$;
@@ -48,7 +48,7 @@ select throws_ok(
 select throws_ok(
     $$insert into exercise_relations (from_exercise_id, to_exercise_id, relation_type)
       values (pg_temp.ex('back_squat'), pg_temp.ex('front_squat'), 'variation')$$,
-    '23503', null, 'relation types come from relation_types'
+    '23503', null, 'relation types come from ref_relation_types'
 );
 
 select throws_ok(

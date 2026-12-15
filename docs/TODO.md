@@ -4,12 +4,12 @@ Deferred from v1.
 
 ## Metrics and loads
 
-- **RPE:** `target_rpe` on `brief_items` and `rpe` on `sets`.
+- **RPE:** `rpe` on `sets`, and a target RPE in the v2 brief.
 - **Secondary load:** for now free text in `notes`, such as the plate of a waiter
   walk. If it needs tracking, add `secondary_load_lb` and `secondary_load_type`
-  columns and a secondary rule in `tracking_profiles`.
+  columns and a secondary rule in `ref_tracking_profiles`.
 - **New metrics and profiles:** such as plyo jump height or throw velocity. Each
-  new metric is a nullable column on `sets`, a mode column on `tracking_profiles`,
+  new metric is a nullable column on `sets`, a mode column on `ref_tracking_profiles`,
   one check in `check_set_against_profile()` and new test cases.
 - **Cardio intensity:** heart rate, pace, power, incline, resistance level.
 
@@ -26,20 +26,34 @@ Deferred from v1.
 - **Profile changes:** changing an exercise's tracking profile does not recheck
   its existing sets.
 
-## Plans and briefs
+## v2: pre-workout brief
+
+Left out of v1: briefs would only have held empty targets, as there is no
+prescription logic yet. Adding them later loses nothing.
+
+- **`brief_items`:** one row per exercise of a workout, with its targets: sets,
+  reps, duration, distance, `load_lb` and `load_type` (same load convention as
+  `sets`), plus `prescription_source` and notes. Stored, so targets can later be
+  compared with what was done.
+- **`start_workout` or `create_brief(plan_slug, session_key, scheduled_for)`:**
+  creates a workout stamped with the current plan version, and its brief items
+  from the session, refusing a session that is not in that version.
+- **Last log view:** for each exercise, the sets of the latest workout that
+  logged it. A Python or SQL script can combine it with the current session to
+  build the brief. Open details:
+  - Match on the exercise only, or also on `load_type`?
+  - Fall back to an alternative or a progression when the exercise was never
+    logged?
+  - A workout's day is `performed_at`, else `scheduled_for`, else `created_at`.
+    `performed_at` becomes a date in the database's time zone (UTC on
+    Supabase), so a late-evening workout can land on the next day.
+- **Prescription:** the source and logic that fill the targets.
+- **Validate brief items against tracking profiles.**
+
+## Plans
 
 - **Plan-specific swaps:** alternatives valid in one phase only, as a plan body
   field, if global alternatives are not enough.
-- **Prescription:** the source and logic that fill the targets of `brief_items`.
-- **Validate `brief_items` against tracking profiles.**
-- **Last log in `brief_view`:** settle the open details.
-  - It matches on the exercise only. Should it also match `load_type`, such as
-    barbell against dumbbell?
-  - Should it fall back to an alternative or a progression when the exercise
-    was never logged?
-  - A workout's day is `performed_at`, else `scheduled_for`, else `created_at`.
-    `performed_at` is converted to a date in the database's time zone (UTC on
-    Supabase), so a late-evening workout can land on the next day.
 - **Progress views:** top load, volume and reps over time per exercise, as the
   old `v_progress` did.
 

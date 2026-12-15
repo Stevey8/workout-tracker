@@ -18,7 +18,7 @@ from (values
     ('plank', 'Plank', 'hold', 'bilateral'),
     ('run', 'Run', 'cardio', 'bilateral')
 ) as v (slug, name, profile, laterality)
-inner join tracking_profiles as p on p.slug = v.profile;
+inner join ref_tracking_profiles as p on p.slug = v.profile;
 
 insert into workouts (notes) values ('set validation');
 
@@ -62,8 +62,8 @@ insert into cases values
     ('cardio: run with no measure', 'run', null, null, null, null, null, null, '%sets_has_measure%'),
     -- load convention, for every profile
     ('load: zero load', 'back_squat', 5, null, null, 0, 'barbell', null, '%sets_load_lb_not_zero%'),
-    ('load: load without load_type', 'push_up', 10, null, null, 25, null, null, '%sets_load_pair%'),
-    ('load: load_type without load', 'push_up', 10, null, null, null, 'weighted_vest_or_belt', null, '%sets_load_pair%');
+    ('load: load without load_type', 'push_up', 10, null, null, 25, null, null, '%sets_load_lb_needs_type%'),
+    ('load: load_type without load', 'push_up', 10, null, null, null, 'weighted_vest_or_belt', null, '%load_lb is required for load type weighted_vest_or_belt%');
 
 select case
     when c.error is null then lives_ok(c.statement, c.label)
@@ -90,6 +90,22 @@ select throws_like(
       where exercise_id = (select id from exercises where slug = 'back_squat')$$,
     '%load is required%',
     'updates are checked against the profile'
+);
+
+-- Whether a load type may leave load_lb empty is data, not code.
+select lives_ok(
+    $$update ref_load_types set id = 'resistance_band' where id = 'band'$$,
+    'renaming band keeps its sets valid'
+);
+select is(
+    (select count(*)::int from sets where load_type = 'resistance_band' and load_lb is null), 1,
+    'sets follow the renamed load type'
+);
+update ref_load_types set load_lb_optional = true where id = 'cable';
+select lives_ok(
+    $$insert into sets (workout_id, exercise_id, set_number, reps, load_type)
+      select max(w.id), (select id from exercises where slug = 'back_squat'), 99, 12, 'cable' from workouts as w$$,
+    'a load type marked load_lb_optional may leave load_lb empty'
 );
 
 select * from finish();

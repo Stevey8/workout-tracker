@@ -1,9 +1,8 @@
 # workout-tracker
 
 A personal workout tracker on Supabase Postgres. The database holds the exercise
-library, the training plan and its history, the brief before each workout and
-the log after it. There is no app yet: everything below is tables, views and
-functions.
+library, the training plan and its history, and the log of each workout. There
+is no app yet: everything below is tables, views and functions.
 
 ## Layout
 
@@ -19,26 +18,38 @@ docs/LEG_DAY.md          notes on the current leg day, not loaded anywhere
 ## Architecture
 
 ```
-exercise library  ->  plan  ->  pre-workout brief  ->  post-workout log
-(+ tracking profiles,  (versions)   (workouts,            (sets)
-   relations)                       brief_items)
+exercise library  ->  plan        ->  workout  ->  post-workout log
+(+ tracking profiles,  (versions)                    (sets)
+   relations)
 ```
 
 ### Layers
 
 | Layer | Tables | Holds |
 | --- | --- | --- |
-| Library | `tracking_profiles`, `exercises`, `exercise_relations` | What exercises exist and how each is measured. Edited in place. |
+| Library | `ref_tracking_profiles`, `exercises`, `exercise_relations` | What exercises exist and how each is measured. Edited in place. |
 | Plan | `plans`, `plan_versions` | Session templates: which exercises each session can include. No sets, reps or loads. |
-| Brief | `workouts`, `brief_items` | One workout, stamped with a plan version, and its targets. |
+| Workout | `workouts` | One workout, stamped with the plan version it came from. |
 | Log | `sets` | One row per set actually performed. |
 
 ### Lookup lists
 
-`load_types`, `laterality_types` and `relation_types` hold the allowed values of
-`load_type`, `laterality` and `relation_type` as rows, each with a description.
+Tables starting with `ref_` hold reference data, so they sit together in the
+Table Editor. Four of them hold allowed values as rows, each with a description:
+
+| Table | Values of | Rows |
+| --- | --- | --- |
+| `ref_load_types` | `sets.load_type` | `barbell`, `dumbbell_pair`, `machine`, `band`, … (12) |
+| `ref_laterality_types` | `exercises.laterality` | `bilateral`, `per_side`, `alternate_side` |
+| `ref_relation_types` | `exercise_relations.relation_type` | `progression`, `modification`, `alternative` |
+| `ref_workout_sources` | `workouts.source` | `manual`, `apple_health` |
+
 Add, rename or delete a row to change them, with no migration. A rename updates
-the rows that use it; a value in use cannot be deleted.
+the rows that use it; a value in use cannot be deleted. The fifth,
+`ref_tracking_profiles`, is described below.
+
+`metric_mode` (`required`, `optional`, `none`) stays an enum: the validation is
+written in exactly these three values, so a new one would need new code anyway.
 
 ### Tracking profiles
 
@@ -98,16 +109,17 @@ version number. Create the plan in `plans` first.
 
 ### Load convention
 
-Briefs and sets store one load as two columns:
+Sets store one load as two columns:
 
 - `load_lb`: the total external load in pounds. Bodyweight never counts. A barbell
   includes the bar, and a `dumbbell_pair` or `kettlebell_pair` counts both.
   Negative means assistance. Never 0.
-- `load_type`: one of the `load_types` rows, such as `barbell`, `dumbbell_pair`,
+- `load_type`: one of the `ref_load_types` rows, such as `barbell`, `dumbbell_pair`,
   `machine` or `band`.
 
-Both null means no external load. Each needs the other, except that a band may
-have no `load_lb` when its resistance is unknown. Pounds only. Anything extra,
+Both null means no external load. Each needs the other, except for load types
+marked `load_lb_optional`, such as `band` when its resistance is unknown. That
+flag is a column of `ref_load_types`, so no load type is named in code. Pounds only. Anything extra,
 such as a plate hung from the elbow, goes in `notes`.
 
 | Example | `load_lb` | `load_type` |
@@ -123,8 +135,7 @@ such as a plate hung from the elbow, goes in `notes`.
 A trigger checks each set against its exercise's tracking profile: `required`
 metrics must be present, `none` metrics must be absent. A set counts as loaded
 when it has a `load_type`. The trigger has no rules for any particular exercise
-or profile, so adding a profile needs no change to it. Briefs are not checked
-against profiles yet.
+or profile, so adding a profile needs no change to it.
 
 Every table has row level security without policies, so only the owner can read
 or write. This keeps them out of Supabase's public API until policies are added.
@@ -132,12 +143,12 @@ or write. This keeps them out of Supabase's public API until policies are added.
 ### Flow
 
 1. **Commit a plan version:** `select commit_plan_version('base', '{...}', 'note');`
-2. **Create a brief:** `select create_brief('base', 'leg', '2026-12-20');` creates a
-   workout stamped with the current version and copies the session's exercises
-   into `brief_items` with empty targets. Fill in the targets.
-3. **Read the brief:** `brief_view` shows each item with the sets from the last
-   workout that logged that exercise, on or before the brief's day.
-4. **Log sets:** insert one row per set into `sets`.
+2. **Start a workout:** insert a row into `workouts` with the current
+   `plan_version_id` from `current_plans` and the `session_key`.
+3. **Log sets:** insert one row per set into `sets`.
+
+The pre-workout brief (targets and the last log of each exercise) is planned for
+v2, see `docs/TODO.md`.
 
 ## Local setup
 
