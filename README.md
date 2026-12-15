@@ -9,7 +9,7 @@ is no app yet: everything below is tables, views and functions.
 ```
 supabase/migrations/     the schema, one initial migration
 supabase/tests/          pgTAP tests
-supabase/scripts/        SQL run by hand, such as leg_day.sql (never run by Supabase)
+supabase/scripts/        library and plan files, run by hand (never run by Supabase)
 supabase/config.jsonc    local Supabase settings
 docs/schemas/            JSON Schema of a plan version body
 docs/TODO.md             left out of v1
@@ -150,6 +150,29 @@ or write. This keeps them out of Supabase's public API until policies are added.
 
 The pre-workout brief (targets and the last log of each exercise) is planned for
 v2, see `docs/TODO.md`.
+
+## Changing data
+
+| What | Where it lives | How it changes |
+| --- | --- | --- |
+| Schema | `supabase/migrations/` | A new migration, then `db push --remote` |
+| Reference values (`ref_` tables) | `supabase/migrations/` | A new migration with the `insert` |
+| Exercise library | `supabase/scripts/library/*.sql` | Edit the file, run it |
+| Plans | `supabase/scripts/plans/<plan>.sql` | Edit the file, run it |
+| Workouts and sets | the database only | Inserted by hand or by scripts; never in Git |
+
+The library and plan files are declarative and safe to rerun: each describes how
+things should be, and a run only changes what differs. A library file upserts its
+exercises by slug. A plan file holds every session of the plan, by slug, and
+commits a new version only when the sessions differ from the current version.
+Refer to exercises by slug, never by id: ids differ between databases.
+
+```sh
+npx supabase db query --remote -f supabase/scripts/library/leg.sql   # library first
+npx supabase db query --remote -f supabase/scripts/plans/base.sql
+```
+
+Leave out `--remote` to run them locally.
 
 ## Local setup
 
