@@ -1,7 +1,0 @@
-# Made-up sample data for tests. Breaks one rule: equipment is not an implement.
-exercises:
-  - id: sample_lift
-    name: Sample Lift
-    category: squat
-    equipment: [no_such_implement]
-    unilateral: false

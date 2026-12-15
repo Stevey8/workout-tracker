@@ -1,0 +1,96 @@
+-- Sets are checked against the tracking profile of their exercise.
+-- Table-driven: each row of `cases` is one set, run by the single query below.
+begin;
+create extension if not exists pgtap with schema extensions;
+select no_plan();
+
+insert into exercises (slug, name, tracking_profile_id, laterality)
+select v.slug, v.name, p.id, v.laterality::laterality
+from (values
+    ('back_squat', 'Back squat', 'weight_reps', 'bilateral'),
+    ('bulgarian_split_squat', 'Bulgarian split squat', 'weight_reps', 'per_side'),
+    ('band_pull_apart', 'Band pull-apart', 'weight_reps', 'bilateral'),
+    ('push_up', 'Push-up', 'bodyweight_reps', 'bilateral'),
+    ('dip', 'Dip', 'bodyweight_reps', 'bilateral'),
+    ('assisted_pull_up', 'Assisted pull-up', 'bodyweight_reps', 'bilateral'),
+    ('farmers_walk', 'Farmer''s walk', 'carry', 'bilateral'),
+    ('kb_waiter_walk', 'KB waiter walk', 'carry', 'per_side'),
+    ('plank', 'Plank', 'hold', 'bilateral'),
+    ('run', 'Run', 'cardio', 'bilateral')
+) as v (slug, name, profile, laterality)
+inner join tracking_profiles as p on p.slug = v.profile;
+
+insert into workouts (notes) values ('set validation');
+
+-- error: null when the set must be accepted, else a LIKE pattern of the error.
+create temp table cases (
+    label text, exercise text, reps int, duration_s numeric, distance_m numeric,
+    load_lb numeric, load_type text, notes text, error text
+);
+insert into cases values
+    -- weight_reps: reps and load required
+    ('weight_reps: back squat 165 barbell', 'back_squat', 5, null, null, 165, 'barbell', null, null),
+    ('weight_reps: bulgarian split squat 60 dumbbell pair', 'bulgarian_split_squat', 8, null, null, 60, 'dumbbell_pair', null, null),
+    ('weight_reps: band pull-apart, resistance unknown', 'band_pull_apart', 15, null, null, null, 'band', null, null),
+    ('weight_reps: band pull-apart, 15 lb band', 'band_pull_apart', 15, null, null, 15, 'band', null, null),
+    ('weight_reps: back squat without load', 'back_squat', 5, null, null, null, null, null, '%load is required%'),
+    ('weight_reps: back squat without reps', 'back_squat', null, 30, null, 165, 'barbell', null, '%reps is required%'),
+    ('weight_reps: back squat with duration', 'back_squat', 5, 30, null, 165, 'barbell', null, '%duration_s is not tracked%'),
+    -- bodyweight_reps: reps required, load optional
+    ('bodyweight_reps: push-up, bodyweight', 'push_up', 20, null, null, null, null, null, null),
+    ('bodyweight_reps: dip with 25 lb belt', 'dip', 10, null, null, 25, 'weighted_vest_or_belt', null, null),
+    ('bodyweight_reps: assisted pull-up, 40 lb machine assist', 'assisted_pull_up', 8, null, null, -40, 'machine', null, null),
+    ('bodyweight_reps: push-up without reps', 'push_up', null, 30, null, null, null, null, '%reps is required%'),
+    ('bodyweight_reps: push-up with distance', 'push_up', 10, null, 5, null, null, null, '%distance_m is not tracked%'),
+    -- carry: load required, duration and distance optional, at least one measure
+    ('carry: farmer''s walk 140 dumbbell pair, 40 s', 'farmers_walk', null, 40, null, 140, 'dumbbell_pair', null, null),
+    ('carry: KB waiter walk 15 kettlebell, 20 m, plate in notes', 'kb_waiter_walk', null, null, 20, 15, 'kettlebell_single', '10 lb plate hung from elbow', null),
+    ('carry: duration and distance', 'farmers_walk', null, 40, 30, 140, 'dumbbell_pair', null, null),
+    ('carry: farmer''s walk without load', 'farmers_walk', null, 40, null, null, null, null, '%load is required%'),
+    ('carry: farmer''s walk with reps', 'farmers_walk', 10, 40, null, 140, 'dumbbell_pair', null, '%reps is not tracked%'),
+    ('carry: neither duration nor distance', 'farmers_walk', null, null, null, 140, 'dumbbell_pair', null, '%sets_has_measure%'),
+    -- hold: duration required, load optional
+    ('hold: plank 60 s', 'plank', null, 60, null, null, null, null, null),
+    ('hold: plank 60 s with 25 lb vest', 'plank', null, 60, null, 25, 'weighted_vest_or_belt', null, null),
+    ('hold: plank without duration', 'plank', null, null, 10, null, null, null, '%duration_s is required%'),
+    ('hold: plank with reps', 'plank', 10, 60, null, null, null, null, '%reps is not tracked%'),
+    -- cardio: duration and distance optional, no load
+    ('cardio: run 5000 m', 'run', null, null, 5000, null, null, null, null),
+    ('cardio: run 20 min', 'run', null, 1200, null, null, null, null, null),
+    ('cardio: run with a weighted vest', 'run', null, null, 5000, 20, 'weighted_vest_or_belt', null, '%load is not tracked%'),
+    ('cardio: run with reps', 'run', 10, null, 5000, null, null, null, '%reps is not tracked%'),
+    ('cardio: run with no measure', 'run', null, null, null, null, null, null, '%sets_has_measure%'),
+    -- load convention, for every profile
+    ('load: zero load', 'back_squat', 5, null, null, 0, 'barbell', null, '%sets_load_lb_not_zero%'),
+    ('load: load without load_type', 'push_up', 10, null, null, 25, null, null, '%sets_load_pair%'),
+    ('load: load_type without load', 'push_up', 10, null, null, null, 'weighted_vest_or_belt', null, '%sets_load_pair%');
+
+select case
+    when c.error is null then lives_ok(c.statement, c.label)
+    else throws_like(c.statement, c.error, c.label)
+end
+from (
+    select
+        cases.*,
+        format(
+            'insert into sets (workout_id, exercise_id, set_number, reps, duration_s, '
+            'distance_m, load_lb, load_type, notes) values ('
+            '(select max(id) from workouts), (select id from exercises where slug = %L), '
+            '%s, %L, %L, %L, %L, %L, %L)',
+            exercise, row_number() over (), reps, duration_s, distance_m, load_lb, load_type, notes
+        ) as statement,
+        row_number() over () as n
+    from cases
+) as c
+order by c.n;
+
+-- Updates are checked too.
+select throws_like(
+    $$update sets set load_lb = null, load_type = null
+      where exercise_id = (select id from exercises where slug = 'back_squat')$$,
+    '%load is required%',
+    'updates are checked against the profile'
+);
+
+select * from finish();
+rollback;

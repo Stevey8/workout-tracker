@@ -1,126 +1,148 @@
 # workout-tracker
 
-A personal workout tracker. Monthly training plans are YAML documents in Git,
-which is the source of truth, and every change is checked against a schema and
-the exercise catalog. Postgres holds a loaded copy of both, next to the log of
-completed workouts. There is no command for logging workouts yet.
+A personal workout tracker on Supabase Postgres. The database holds the exercise
+library, the training plan and its history, the brief before each workout and
+the log after it. There is no app yet: everything below is tables, views and
+functions.
 
 ## Layout
 
 ```
-plans/                   one YAML plan per month
-exercises.yaml           exercise catalog, referenced by the plans
-schema/                  JSON Schemas (Draft 2020-12) for both files
-sql/migrations/          numbered migrations, each applied once
-sql/views/               views, recreated by every migrate
-src/tracker/             validator, database code and `tracker` command
-tests/                   tests, with made-up fixtures (one per broken rule)
-docs/QUESTIONS.md        design questions, open and resolved
-TODO.md                  left out of v1
-docker-compose.yml       local Postgres 16
-.github/workflows/       CI
+supabase/migrations/     the schema, one initial migration
+supabase/tests/          pgTAP tests
+supabase/config.jsonc    local Supabase settings
+docs/schemas/            JSON Schema of a plan version body
+docs/TODO.md             left out of v1
+docs/LEG_DAY.md          notes on the current leg day, not loaded anywhere
 ```
 
-`exercises.yaml` and `plans/2026-12.yaml` are placeholders for now.
+## Architecture
 
-## Setup
-
-Needs Python 3.12 or newer.
-
-```sh
-python3.12 -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
+```
+exercise library  ->  plan  ->  pre-workout brief  ->  post-workout log
+(+ tracking profiles,  (versions)   (workouts,            (sets)
+   relations)                       brief_items)
 ```
 
-Keep the `-e`: the schemas and SQL are read from this checkout.
+### Layers
 
-## Validate a plan
-
-```sh
-tracker validate plans/2026-12.yaml
-```
-
-It exits 0 on success and 1 on failure, with a list of errors. Three stages run
-in order, stopping at the first one that fails:
-
-1. `yaml`: both files parse, with no duplicate keys
-2. `schema`: both files match their schema
-3. `references`: exercise ids are unique, every `exercise_id` and scheduled
-   session exists, and `order` is unique within a session
-
-Options: `--until yaml|schema|references` stops after a stage, and
-`--exercises PATH` uses another catalog.
-
-The `references` stage also checks that `min` is not above `max` in a rep range,
-and that `distance` is only used with cardio exercises.
-
-## Database
-
-Needs Postgres 15 or newer, and is tested on 16. For a local one, with Docker:
-
-```sh
-cp .env.example .env
-docker compose up -d --wait
-tracker db migrate
-tracker load exercises
-tracker load plan plans/2026-12.yaml
-```
-
-| Variable | Used by | Meaning |
+| Layer | Tables | Holds |
 | --- | --- | --- |
-| `DATABASE_URL` | `tracker` | Database to use. The environment wins over `.env`. |
-| `TEST_DATABASE_URL` | `pytest` | Server for tests. Default: the Docker one. |
+| Library | `tracking_profiles`, `exercises`, `exercise_relations` | What exercises exist and how each is measured. Edited in place. |
+| Plan | `plans`, `plan_versions` | Session templates: which exercises each session can include. No sets, reps or loads. |
+| Brief | `workouts`, `brief_items` | One workout, stamped with a plan version, and its targets. |
+| Log | `sets` | One row per set actually performed. |
 
-Never commit `.env`.
+### Tracking profiles
 
-- `tracker db migrate` applies pending migrations and recreates the views, in one
-  transaction. Running it again is safe. Do not edit a migration that has been
-  applied, add a new one.
-- `tracker load exercises` upserts the catalog. Exercises missing from the YAML
-  become inactive and are never deleted.
-- `tracker load plan FILE` upserts the plan with the current commit. It warns if
-  the file has uncommitted changes.
+A profile says how an exercise is measured. Each metric (`reps`, `duration`,
+`distance`, `load`) is `required`, `optional` or `none`:
 
-Both load commands validate first and load nothing if that fails.
+| Profile | reps | duration | distance | load |
+| --- | --- | --- | --- | --- |
+| `weight_reps` | required | none | none | required |
+| `bodyweight_reps` | required | none | none | optional |
+| `carry` | none | optional | optional | required |
+| `hold` | none | required | none | optional |
+| `cardio` | none | optional | optional | none |
 
-### Logged sets
+These five rows are reference data in the migration. A new profile over these
+metrics is a new row, with no code change. Every set also needs at least one of
+reps, duration or distance, which covers carries and cardio.
 
-The catalog only describes exercises. The implement and load basis are in the
-plan rx and on each set, and the views never fill them in. Whatever writes a set
-must copy missing ones from that day's plan rx. If the plan has none either, it
-leaves them null and reports it. Nothing in the repo writes sets yet.
+### Laterality
 
-With `unit` `bw`, `load` is an offset from bodyweight: 25 is weighted, -30 is
-assisted, null or 0 is plain bodyweight.
+Each exercise has a `laterality`:
 
-| View | Rows |
-| --- | --- |
-| `v_sets` | Each set with `load_lb` and `total_load_lb`. |
-| `v_last_performed` | Sets from the last time each exercise was done, per implement. |
-| `v_progress` | Top load, reps and volume per exercise, implement and date. |
+- `bilateral`: both sides work together, as in a squat or bench press.
+- `per_side`: each side is worked on its own. Two target sets mean two per side,
+  logged as four sets.
+- `alternate_side`: sides alternate within a set, and reps are the total. Twelve
+  reps are six per side.
 
-`total_load_lb` depends on the load basis:
+### Exercise relations
 
-- `per_side`: 2 × load + base weight of the implement, null if that is unknown
-- `per_hand`: 2 × load, or 1 × load if the set has side left or right or the
-  exercise is unilateral
-- `total`: the load
+`exercise_relations` links two exercises, one way:
 
-It is null for `bw` loads and for sets without a load basis.
+- `progression`: the second is a harder next step of the first.
+- `modification`: the second is an easier or adjusted version of the first.
+- `alternative`: any other exercise, in either direction.
 
-All tables have row level security without policies, so only their owner can read
-them. This keeps them out of Supabase's public API. A different database role
-would see no rows until you add a policy for it.
+An exercise can have any number of each. A pair cannot repeat the same type, and
+an exercise cannot relate to itself. Alternatives live here, not in the plan.
 
-## Tests and linting
+### Plan versions
 
-```sh
-pytest                 # everything
-pytest -m "not db"     # without a database
-ruff check .
-yamllint --strict plans exercises.yaml .github/workflows docker-compose.yml
+Plans are versioned like Git commits, with linear history. Each change inserts a
+full, immutable snapshot into `plan_versions`, and the latest one is the current
+plan (`current_plans`). Diffs are computed when needed, never stored. Updates and
+deletes of versions are refused.
+
+The body lists session keys and their exercise ids, in the shape of
+[docs/schemas/plan-body.schema.json](docs/schemas/plan-body.schema.json):
+
+```json
+{"phase": "Base", "sessions": {"leg": {"exercise_ids": [1, 2, 3]}}}
 ```
 
-Database tests create and drop their own databases on the test server, and never
-use `DATABASE_URL`. They are skipped if the local server is not running.
+`commit_plan_version(plan_slug, body, change_note)` is the only way to write a
+version. It checks the body and that every exercise exists, then assigns the next
+version number. Create the plan in `plans` first.
+
+### Load convention
+
+Briefs and sets store one load as two columns:
+
+- `load_lb`: the total external load in pounds. Bodyweight never counts. A barbell
+  includes the bar, and a `dumbbell_pair` or `kettlebell_pair` counts both.
+  Negative means assistance. Never 0.
+- `load_type`: `barbell`, `ez_bar`, `trap_bar`, `dumbbell_single`,
+  `dumbbell_pair`, `kettlebell_single`, `kettlebell_pair`, `cable`, `machine`,
+  `plate`, `weighted_vest_or_belt` or `band`.
+
+Both null means no external load. Each needs the other, except that a band may
+have no `load_lb` when its resistance is unknown. Pounds only. Anything extra,
+such as a plate hung from the elbow, goes in `notes`.
+
+| Example | `load_lb` | `load_type` |
+| --- | --- | --- |
+| Back squat, 60 lb per side on a 45 lb bar | 165 | `barbell` |
+| Bulgarian split squat, 30 lb dumbbell per hand | 60 | `dumbbell_pair` |
+| Push-up | null | null |
+| Assisted pull-up, 40 lb machine assist | -40 | `machine` |
+| Band pull-apart, resistance unknown | null | `band` |
+
+### Validation
+
+A trigger checks each set against its exercise's tracking profile: `required`
+metrics must be present, `none` metrics must be absent. A set counts as loaded
+when it has a `load_type`. The trigger has no rules for any particular exercise
+or profile, so adding a profile needs no change to it. Briefs are not checked
+against profiles yet.
+
+Every table has row level security without policies, so only the owner can read
+or write. This keeps them out of Supabase's public API until policies are added.
+
+### Flow
+
+1. **Commit a plan version:** `select commit_plan_version('base', '{...}', 'note');`
+2. **Create a brief:** `select create_brief('base', 'leg', '2026-12-20');` creates a
+   workout stamped with the current version and copies the session's exercises
+   into `brief_items` with empty targets. Fill in the targets.
+3. **Read the brief:** `brief_view` shows each item with the sets from the last
+   workout that logged that exercise, on or before the brief's day.
+4. **Log sets:** insert one row per set into `sets`.
+
+## Local setup
+
+Needs Docker and Node. The Supabase CLI runs through `npx`.
+
+```sh
+npx supabase start     # local stack, database on port 54322
+npx supabase db reset  # recreate the database from the migration
+npx supabase test db   # run the pgTAP tests
+npx supabase stop
+```
+
+Change the schema with a new migration (`npx supabase migration new <name>`), and
+never edit one that has been applied to the remote project.
