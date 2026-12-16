@@ -1,6 +1,11 @@
 -- Workout tracker v1.
 -- Exercise library (+ log formats, relations) -> plan -> workouts -> post-workout log.
 -- Only the ref_ tables get rows here, as reference data. Every other table starts empty.
+--
+-- Multi-user: every row outside the ref_ tables belongs to one user (owner_id, a
+-- Supabase Auth user). Row level security shows each user only their own rows, and
+-- composite foreign keys (id, owner_id) keep a row from pointing at another user's
+-- rows, which RLS alone would not stop. The ref_ tables are shared and read-only.
 
 
 -- =============================================================================
@@ -102,16 +107,21 @@ values
 -- Exercise library. Edited in place, not versioned.
 -- =============================================================================
 
+-- owner_id defaults to the signed-in user. Scripts run as the database owner, where
+-- there is no signed-in user, so they set it themselves (see owner_id_for).
 create table public.exercises (
     id bigint generated always as identity primary key,
-    slug text not null unique check (slug ~ '^[a-z0-9_]+$'),
+    owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+    slug text not null check (slug ~ '^[a-z0-9_]+$'),
     name text not null check (name <> ''),
     log_format text not null references public.ref_log_formats (id) on update cascade,
     laterality text not null references public.ref_laterality_types (id) on update cascade,
     description text,
     cues text[] not null default '{}',
     created_at timestamptz not null default now(),
-    updated_at timestamptz not null default now()
+    updated_at timestamptz not null default now(),
+    constraint exercises_owner_slug_key unique (owner_id, slug),
+    constraint exercises_id_owner_key unique (id, owner_id)
 );
 
 create function public.set_updated_at() returns trigger
@@ -129,15 +139,19 @@ before update on public.exercises
 for each row execute function public.set_updated_at();
 
 create table public.exercise_relations (
-    from_exercise_id bigint not null references public.exercises (id) on delete restrict,
-    to_exercise_id bigint not null references public.exercises (id) on delete restrict,
+    owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+    from_exercise_id bigint not null,
+    to_exercise_id bigint not null,
     relation_type text not null references public.ref_relation_types (id) on update cascade,
     created_at timestamptz not null default now(),
     primary key (from_exercise_id, to_exercise_id, relation_type),
-    constraint exercise_relations_not_self check (from_exercise_id <> to_exercise_id)
+    constraint exercise_relations_not_self check (from_exercise_id <> to_exercise_id),
+    foreign key (from_exercise_id, owner_id) references public.exercises (id, owner_id),
+    foreign key (to_exercise_id, owner_id) references public.exercises (id, owner_id)
 );
 
 create index exercise_relations_to_idx on public.exercise_relations (to_exercise_id);
+create index exercise_relations_owner_idx on public.exercise_relations (owner_id);
 
 
 -- =============================================================================
@@ -146,29 +160,41 @@ create index exercise_relations_to_idx on public.exercise_relations (to_exercise
 
 create table public.plans (
     id bigint generated always as identity primary key,
-    slug text not null unique check (slug ~ '^[a-z0-9_-]+$'),
+    owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+    slug text not null check (slug ~ '^[a-z0-9_-]+$'),
     name text not null check (name <> ''),
-    created_at timestamptz not null default now()
+    created_at timestamptz not null default now(),
+    constraint plans_owner_slug_key unique (owner_id, slug),
+    constraint plans_id_owner_key unique (id, owner_id)
 );
 
 create table public.plan_versions (
     id bigint generated always as identity primary key,
-    plan_id bigint not null references public.plans (id) on delete restrict,
+    owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+    plan_id bigint not null,
     version integer not null check (version >= 1),
     body jsonb not null,
     change_note text,
     created_at timestamptz not null default now(),
-    unique (plan_id, version)
+    unique (plan_id, version),
+    constraint plan_versions_id_owner_key unique (id, owner_id),
+    foreign key (plan_id, owner_id) references public.plans (id, owner_id)
 );
+
+create index plan_versions_owner_idx on public.plan_versions (owner_id);
 
 comment on column public.plan_versions.body is
     'Session templates of the current phase. Shape: docs/schemas/plan-body.schema.json.';
 
+-- The one exception: deleting a user account deletes that user's versions too.
 create function public.reject_plan_version_change() returns trigger
 language plpgsql
 set search_path = ''
 as $$
 begin
+    if tg_op = 'DELETE' and not exists (select 1 from auth.users as u where u.id = old.owner_id) then
+        return old;
+    end if;
     raise exception 'plan versions are immutable (% refused), commit a new version instead', tg_op;
 end;
 $$;
@@ -200,10 +226,13 @@ for each row execute function public.require_commit_plan_version();
 
 -- Checks the body, assigns the next version number and inserts it.
 -- The only way to write a plan version. The plan itself must exist in plans.
+-- plan_owner is the signed-in user; scripts run as the database owner pass it.
+-- It runs with the caller's rights, so a user can only ever reach their own plans.
 create function public.commit_plan_version(
     plan_slug text,
     body jsonb,
-    change_note text default null
+    change_note text default null,
+    plan_owner uuid default auth.uid()
 ) returns public.plan_versions
 language plpgsql
 set search_path = ''
@@ -216,8 +245,15 @@ declare
     next_version integer;
     result public.plan_versions;
 begin
+    if plan_owner is null then
+        raise exception 'no plan owner: sign in, or pass plan_owner'
+            using errcode = 'invalid_parameter_value';
+    end if;
+
     -- Locking the plan serializes commits, so version numbers cannot collide.
-    select * into target from public.plans as p where p.slug = plan_slug for update;
+    select * into target from public.plans as p
+    where p.slug = plan_slug and p.owner_id = plan_owner
+    for update;
     if not found then
         raise exception 'unknown plan %', plan_slug using errcode = 'no_data_found';
     end if;
@@ -271,7 +307,9 @@ begin
         from jsonb_each(body -> 'sessions') as s,
             jsonb_array_elements(s.value -> 'exercise_ids') as e
     ) as ids
-    where not exists (select 1 from public.exercises as x where x.id = ids.id);
+    where not exists (
+        select 1 from public.exercises as x where x.id = ids.id and x.owner_id = target.owner_id
+    );
     if missing is not null then
         raise exception 'unknown exercise ids: %', missing using errcode = 'foreign_key_violation';
     end if;
@@ -280,8 +318,8 @@ begin
     from public.plan_versions as v where v.plan_id = target.id;
 
     perform set_config('tracker.committing_plan_version', 'on', true);
-    insert into public.plan_versions (plan_id, version, body, change_note)
-    values (target.id, next_version, body, change_note)
+    insert into public.plan_versions (owner_id, plan_id, version, body, change_note)
+    values (target.owner_id, target.id, next_version, body, change_note)
     returning * into result;
     perform set_config('tracker.committing_plan_version', 'off', true);
 
@@ -291,6 +329,7 @@ $$;
 
 create view public.current_plans with (security_invoker = true) as
 select distinct on (p.id)
+    p.owner_id,
     p.id as plan_id,
     p.slug,
     p.name,
@@ -303,6 +342,24 @@ from public.plans as p
 inner join public.plan_versions as v on v.plan_id = p.id
 order by p.id, v.version desc;
 
+-- The current plan, one row per exercise of each session, with the exercise's details.
+create view public.current_plan_exercises with (security_invoker = true) as
+select
+    c.owner_id,
+    c.slug as plan_slug,
+    c.version as plan_version,
+    s.key as session_key,
+    x.position::integer as position,
+    e.id as exercise_id,
+    e.slug as exercise_slug,
+    e.name as exercise_name,
+    e.log_format,
+    e.laterality
+from public.current_plans as c
+cross join lateral jsonb_each(c.body -> 'sessions') as s
+cross join lateral jsonb_array_elements_text(s.value -> 'exercise_ids') with ordinality as x (exercise_id, position)
+inner join public.exercises as e on e.id = x.exercise_id::bigint;
+
 
 -- =============================================================================
 -- Workouts, each stamped with the plan version it was planned from.
@@ -310,15 +367,21 @@ order by p.id, v.version desc;
 
 create table public.workouts (
     id bigint generated always as identity primary key,
-    plan_version_id bigint references public.plan_versions (id) on delete restrict,
+    owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+    plan_version_id bigint,
     session_key text,
     scheduled_for date,
     performed_at timestamptz,
     source text not null default 'manual' references public.ref_workout_sources (id) on update cascade,
-    external_id text unique,
+    external_id text,
     notes text,
-    created_at timestamptz not null default now()
+    created_at timestamptz not null default now(),
+    constraint workouts_owner_external_id_key unique (owner_id, external_id),
+    constraint workouts_id_owner_key unique (id, owner_id),
+    foreign key (plan_version_id, owner_id) references public.plan_versions (id, owner_id)
 );
+
+create index workouts_owner_performed_idx on public.workouts (owner_id, performed_at);
 
 comment on column public.workouts.plan_version_id is 'Set at creation, never updated.';
 
@@ -348,8 +411,9 @@ for each row execute function public.keep_workout_plan_version();
 -- trigger below).
 create table public.sets (
     id bigint generated always as identity primary key,
-    workout_id bigint not null references public.workouts (id) on delete restrict,
-    exercise_id bigint not null references public.exercises (id) on delete restrict,
+    owner_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+    workout_id bigint not null,
+    exercise_id bigint not null,
     set_number integer not null check (set_number >= 1),
     reps integer check (reps >= 0),
     duration_s numeric check (duration_s > 0),
@@ -362,10 +426,13 @@ create table public.sets (
     constraint sets_has_measure check (
         reps is not null or duration_s is not null or distance_m is not null
     ),
-    constraint sets_load_lb_needs_type check (load_lb is null or load_type is not null)
+    constraint sets_load_lb_needs_type check (load_lb is null or load_type is not null),
+    foreign key (workout_id, owner_id) references public.workouts (id, owner_id),
+    foreign key (exercise_id, owner_id) references public.exercises (id, owner_id)
 );
 
 create index sets_exercise_id_idx on public.sets (exercise_id);
+create index sets_owner_idx on public.sets (owner_id);
 
 comment on column public.sets.set_number is
     'Counts every set of the exercise in the workout. A per_side exercise has one row per side.';
@@ -432,13 +499,63 @@ create trigger sets_check_log_format
 before insert or update on public.sets
 for each row execute function public.check_set_against_log_format();
 
+-- Every set, with its workout, plan version and exercise: the log, ready to query.
+create view public.set_log with (security_invoker = true) as
+select
+    s.owner_id,
+    w.id as workout_id,
+    w.performed_at,
+    w.scheduled_for,
+    w.source,
+    p.slug as plan_slug,
+    v.version as plan_version,
+    w.session_key,
+    e.id as exercise_id,
+    e.slug as exercise_slug,
+    e.name as exercise_name,
+    s.id as set_id,
+    s.set_number,
+    s.reps,
+    s.duration_s,
+    s.distance_m,
+    s.load_lb,
+    s.load_type,
+    s.notes
+from public.sets as s
+inner join public.workouts as w on w.id = s.workout_id
+inner join public.exercises as e on e.id = s.exercise_id
+left join public.plan_versions as v on v.id = w.plan_version_id
+left join public.plans as p on p.id = v.plan_id;
+
+
+-- =============================================================================
+-- Users
+-- =============================================================================
+
+-- For scripts run as the database owner: the user to write rows for.
+create function public.owner_id_for(user_email text) returns uuid
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+    result uuid;
+begin
+    select u.id into result from auth.users as u where lower(u.email) = lower(user_email);
+    if not found then
+        raise exception 'no user with email %', user_email using errcode = 'no_data_found';
+    end if;
+    return result;
+end;
+$$;
+
 
 -- =============================================================================
 -- Access
 -- =============================================================================
 
--- Row level security without policies: only the owner reads and writes. This keeps
--- the tables out of Supabase's public API until policies are added.
+-- Row level security on every table. The database owner (dashboard, CLI, service
+-- role) bypasses it; signed-in users get the policies below; anon gets nothing.
 alter table public.ref_load_types enable row level security;
 alter table public.ref_laterality_types enable row level security;
 alter table public.ref_relation_types enable row level security;
@@ -451,5 +568,40 @@ alter table public.plan_versions enable row level security;
 alter table public.workouts enable row level security;
 alter table public.sets enable row level security;
 
-revoke execute on function public.commit_plan_version(text, jsonb, text) from public, anon, authenticated;
-revoke execute on function public.check_metric(text, public.metric_mode, boolean, text) from public, anon, authenticated;
+-- Signed-in users read the shared lookup lists. Only the database owner changes them.
+create policy "signed-in users read" on public.ref_load_types for select to authenticated using (true);
+create policy "signed-in users read" on public.ref_laterality_types for select to authenticated using (true);
+create policy "signed-in users read" on public.ref_relation_types for select to authenticated using (true);
+create policy "signed-in users read" on public.ref_workout_sources for select to authenticated using (true);
+create policy "signed-in users read" on public.ref_log_formats for select to authenticated using (true);
+
+-- Signed-in users read and write their own rows, and only those.
+create policy "owners only" on public.exercises for all to authenticated
+    using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
+create policy "owners only" on public.exercise_relations for all to authenticated
+    using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
+create policy "owners only" on public.plans for all to authenticated
+    using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
+create policy "owners only" on public.plan_versions for all to authenticated
+    using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
+create policy "owners only" on public.workouts for all to authenticated
+    using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
+create policy "owners only" on public.sets for all to authenticated
+    using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
+
+-- Least privilege, on top of RLS. anon (no sign-in) gets nothing at all. Signed-in
+-- users cannot write the lookup lists, and cannot truncate, which RLS does not cover.
+revoke all on all tables in schema public from anon;
+revoke all on all sequences in schema public from anon;
+alter default privileges in schema public revoke all on tables from anon;
+alter default privileges in schema public revoke all on sequences from anon;
+revoke insert, update, delete on
+    public.ref_load_types, public.ref_laterality_types, public.ref_relation_types,
+    public.ref_workout_sources, public.ref_log_formats
+from authenticated;
+revoke truncate, references, trigger on all tables in schema public from authenticated;
+
+revoke execute on all functions in schema public from public, anon, authenticated;
+alter default privileges in schema public revoke execute on functions from public, anon;
+grant execute on function public.commit_plan_version(text, jsonb, text, uuid) to authenticated;
+grant execute on function public.check_metric(text, public.metric_mode, boolean, text) to authenticated;

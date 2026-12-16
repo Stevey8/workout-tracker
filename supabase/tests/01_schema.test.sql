@@ -3,6 +3,10 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select plan(14);
 
+-- Rows belong to a user. The test runs as the database owner, signed in as this user.
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000a', 'test@example.com');
+set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-00000000000a"}';
+
 select tables_are(
     'public',
     array[
@@ -94,7 +98,9 @@ select throws_ok(
 
 -- The API roles of Supabase have grants on the public schema.
 set local role anon;
-select is((select count(*)::int from ref_log_formats), 0, 'anon sees no rows');
+select throws_ok(
+    $$select count(*) from ref_log_formats$$, '42501', null, 'anon cannot read any table'
+);
 select throws_ok(
     $$select commit_plan_version('any', '{}')$$, '42501', null, 'anon cannot call the functions'
 );

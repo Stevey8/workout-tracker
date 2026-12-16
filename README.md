@@ -1,16 +1,18 @@
 # workout-tracker
 
-A personal workout tracker on Supabase Postgres. The database holds the exercise
-library, the training plan and its history, and the log of each workout. There
-is no app yet: everything below is tables, views and functions.
+A workout tracker backend on Supabase: Postgres, Auth and row level security.
+The database holds each user's exercise library, training plan and its history,
+and the log of every workout. There is no app yet: everything below is tables,
+views and functions, reachable from the Supabase API as a signed-in user, or
+with full access as the project owner.
 
 ## Layout
 
 ```
 supabase/migrations/     the schema, one initial migration
 supabase/tests/          pgTAP tests
-supabase/scripts/        library and plan files, run by hand (never run by Supabase);
-                         personal, so ignored by Git
+supabase/examples/       example user, library, plan and workout files to load and copy
+supabase/scripts/        my own library and plan files, run by hand; ignored by Git
 supabase/config.jsonc    local Supabase settings
 docs/schemas/            JSON Schema of a plan version body
 docs/TODO.md             left out of v1
@@ -33,6 +35,48 @@ exercise library  ->  plan        ->  workout  ->  post-workout log
 | Workout | `workouts` | One workout, stamped with the plan version it came from. |
 | Log | `sets` | One row per set actually performed. |
 
+Every table above except `ref_log_formats` belongs to a user; the `ref_` tables
+are shared.
+
+### Data model
+
+A snowflake schema: `sets` is the fact table, one row per set performed. Its
+dimensions are the workout (normalized out to the plan version and plan), the
+exercise (out to its log format and laterality) and the load type.
+`exercise_relations` is a bridge table between exercises, and `session_key` on
+`workouts` is a degenerate dimension. The `ref_` tables are the outer, shared
+dimensions; everything else is per user.
+
+### Users and ownership
+
+Users are Supabase Auth users (`auth.users`). There is no users table of our own.
+
+- **Every user-owned row has `owner_id`,** which defaults to the signed-in user
+  (`auth.uid()`). Slugs are unique per user, so two users can both have a `squat`.
+- **Row level security** gives a signed-in user only their own rows, in every
+  table and view, for reading and writing. Rows for someone else are refused.
+- **Composite foreign keys** (`id, owner_id`) keep rows from mixing users: a set
+  can only use its owner's workout and exercise, a workout its owner's plan
+  version, a relation its owner's exercises. RLS alone would not stop this,
+  because foreign key checks ignore RLS. These hold even for the project owner.
+- **Deleting a user deletes all of their rows,** plan versions included.
+- **The `ref_` tables are shared:** signed-in users can read them, and only the
+  project owner can change them.
+
+### Access
+
+| Who | Connects with | Sees |
+| --- | --- | --- |
+| Project owner | Dashboard, SQL editor, `npx supabase … --remote`, service role key | Everything. RLS does not apply. |
+| Signed-in user, or an app or agent acting for them | Supabase API with the anon key plus the user's access token | Their own rows only |
+| Anyone else | Supabase API with the anon key alone | Nothing: `anon` has no table access at all |
+
+On top of RLS, least privilege: `anon` has no grants, signed-in users cannot
+write the `ref_` tables or truncate (which RLS does not cover), and the only
+function they can call is `commit_plan_version` (plus `check_metric`, which the
+set check runs as them). The service role key bypasses
+everything, so it never goes into a frontend or a repo.
+
 ### Lookup lists
 
 Tables starting with `ref_` hold reference data, so they sit together in the
@@ -47,8 +91,9 @@ with a description:
 | `ref_relation_types` | `exercise_relations.relation_type` | `progression`, `modification`, `alternative` |
 | `ref_workout_sources` | `workouts.source` | `manual`, `apple_health` |
 
-Add, rename or delete a row to change them, with no migration. A rename updates
-the rows that use it; a value in use cannot be deleted. The fifth,
+The project owner adds, renames or deletes a row to change them, with no
+migration. A rename updates the rows that use it; a value in use cannot be
+deleted. The fifth,
 `ref_log_formats`, works the same way and is described below; its `id` is the
 value of `exercises.log_format`.
 
@@ -107,9 +152,11 @@ The body lists session keys and their exercise ids, in the shape of
 {"phase": "Base", "sessions": {"leg": {"exercise_ids": [1, 2, 3]}}}
 ```
 
-`commit_plan_version(plan_slug, body, change_note)` is the only way to write a
-version. It checks the body and that every exercise exists, then assigns the next
-version number. Create the plan in `plans` first.
+`commit_plan_version(plan_slug, body, change_note, plan_owner)` is the only way
+to write a version. It checks the body and that every exercise exists and belongs
+to the plan's owner, then assigns the next version number. Create the plan in
+`plans` first. `plan_owner` defaults to the signed-in user; scripts run as the
+project owner pass it.
 
 ### Load convention
 
@@ -141,15 +188,42 @@ metrics must be present, `none` metrics must be absent. A set counts as loaded
 when it has a `load_type`. The trigger has no rules for any particular exercise
 or format, so adding a format needs no change to it.
 
-Every table has row level security without policies, so only the owner can read
-or write. This keeps them out of Supabase's public API until policies are added.
-
 ### Flow
 
 1. **Commit a plan version:** `select commit_plan_version('base', '{...}', 'note');`
 2. **Start a workout:** insert a row into `workouts` with the current
    `plan_version_id` from `current_plans` and the `session_key`.
 3. **Log sets:** insert one row per set into `sets`.
+
+As a signed-in user, `owner_id` fills itself in. See
+[supabase/examples/workouts/example.sql](supabase/examples/workouts/example.sql)
+for a whole workout, written the way a backfill would.
+
+### Querying
+
+Three views, all under the same RLS as the tables:
+
+| View | One row per |
+| --- | --- |
+| `current_plans` | Plan, with its latest version |
+| `current_plan_exercises` | Exercise of each session of the current plan, in order, with its name, log format and laterality |
+| `set_log` | Set performed, with its workout, plan version and exercise |
+
+```sql
+-- last 20 sets of one exercise
+select performed_at, set_number, reps, load_lb, load_type
+from set_log where exercise_slug = 'back_squat'
+order by performed_at desc, set_number limit 20;
+```
+
+An app or agent acting for a user (logging sets, building a Notion page,
+sending a reminder) uses the Supabase API with that user's access token, so it
+can only ever see and write that user's data:
+
+```sh
+curl "$SUPABASE_URL/rest/v1/set_log?exercise_slug=eq.back_squat&order=performed_at.desc" \
+  -H "apikey: $SUPABASE_ANON_KEY" -H "Authorization: Bearer $USER_ACCESS_TOKEN"
+```
 
 The pre-workout brief (targets and the last log of each exercise) is planned for
 v2, see `docs/TODO.md`.
@@ -160,9 +234,9 @@ v2, see `docs/TODO.md`.
 | --- | --- | --- |
 | Schema | `supabase/migrations/` | A new migration, then `db push --remote` |
 | Reference values (`ref_` tables) | `supabase/migrations/` | A new migration with the `insert` |
-| Exercise library | `supabase/scripts/library/*.sql` (local only) | Edit the file, run it |
-| Plans | `supabase/scripts/plans/<plan>.sql` (local only) | Edit the file, run it |
-| Workouts and sets | the database only | Inserted by hand or by scripts; never in Git |
+| Exercise library | `supabase/scripts/library/*.sql` (not in Git) | Edit the file, run it |
+| Plans | `supabase/scripts/plans/<plan>.sql` (not in Git) | Edit the file, run it |
+| Workouts and sets | the database only | Inserted by an app, or by scripts as in `supabase/examples/workouts/`; never in Git |
 
 The library and plan files are declarative and safe to rerun: each describes how
 things should be, and a run only changes what differs. A library file upserts its
@@ -170,9 +244,15 @@ exercises by slug. A plan file holds every session of the plan, by slug, and
 commits a new version only when the sessions differ from the current version.
 Refer to exercises by slug, never by id: ids differ between databases.
 
+Scripts run as the project owner, so each one names the user it writes for by
+email, through `owner_id_for('you@example.com')`. Copy the files in
+`supabase/examples/` to `supabase/scripts/` to start your own.
+
 ```sh
-npx supabase db query --remote -f supabase/scripts/library/leg.sql   # library first
-npx supabase db query --remote -f supabase/scripts/plans/base.sql
+# every library file, then every plan file
+for f in supabase/scripts/library/*.sql supabase/scripts/plans/*.sql; do
+  npx supabase db query --remote -f "$f"
+done
 ```
 
 Leave out `--remote` to run them locally.
@@ -187,8 +267,28 @@ needs about 8 GB of Docker images; Postgres alone is 1.6 GB.
 npx supabase start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 npx supabase db reset  # recreate the database from the migrations
 npx supabase test db   # run the pgTAP tests, on a freshly reset database
+
+# try it with the example data
+for f in demo_user library/example plans/example workouts/example; do
+  npx supabase db query -f supabase/examples/$f.sql
+done
+npx supabase db query "select * from set_log" -o table
+
 npx supabase stop
 ```
+
+Locally, users are plain rows in `auth.users` (see `demo_user.sql`); signing in
+needs the auth service, which the command above leaves out.
+
+## Hosted setup
+
+1. Create a Supabase project, then `npx supabase link` and
+   `npx supabase db push --remote`.
+2. **Authentication > Users > Add user:** create your own user, with "Auto
+   Confirm User" checked.
+3. **Authentication > Sign In / Providers:** turn off "Allow new users to sign
+   up" until there is an app that should take sign-ups.
+4. Put that user's email into your scripts' `owner_id_for(...)` and load them.
 
 Change the schema with a new migration (`npx supabase migration new <name>`), and
 never edit one that has been applied to the remote project.

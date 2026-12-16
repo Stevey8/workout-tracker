@@ -4,6 +4,10 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 
+-- Rows belong to a user. The test runs as the database owner, signed in as this user.
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000a', 'test@example.com');
+set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-00000000000a"}';
+
 insert into exercises (slug, name, log_format, laterality)
 values
     ('back_squat', 'Back squat', 'weight_reps', 'bilateral'),
