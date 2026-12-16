@@ -7,7 +7,7 @@ is no app yet: everything below is tables, views and functions.
 ## Layout
 
 ```
-supabase/migrations/     the schema: the initial migration and later changes
+supabase/migrations/     the schema, one initial migration
 supabase/tests/          pgTAP tests
 supabase/scripts/        library and plan files, run by hand (never run by Supabase)
 supabase/config.jsonc    local Supabase settings

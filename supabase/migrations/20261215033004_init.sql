@@ -1,5 +1,5 @@
 -- Workout tracker v1.
--- Exercise library (+ tracking profiles, relations) -> plan -> workouts -> post-workout log.
+-- Exercise library (+ log formats, relations) -> plan -> workouts -> post-workout log.
 -- Only the ref_ tables get rows here, as reference data. Every other table starts empty.
 
 
@@ -72,12 +72,11 @@ insert into public.ref_workout_sources (id, description) values
 
 
 -- =============================================================================
--- Tracking profiles: how an exercise is measured. Values live on sets.
+-- Log formats: what a set of an exercise records. Values live on sets.
 -- =============================================================================
 
-create table public.ref_tracking_profiles (
-    id bigint generated always as identity primary key,
-    slug text not null unique,
+create table public.ref_log_formats (
+    id text primary key,
     name text not null,
     reps_mode public.metric_mode not null,
     duration_mode public.metric_mode not null,
@@ -85,12 +84,12 @@ create table public.ref_tracking_profiles (
     load_mode public.metric_mode not null
 );
 
-comment on table public.ref_tracking_profiles is
-    'How an exercise is measured. A new profile over existing metrics is a new row, no code change.';
+comment on table public.ref_log_formats is
+    'What a set of an exercise records. A new format over existing metrics is a new row, no code change.';
 
 -- Reference data, not seed data.
-insert into public.ref_tracking_profiles
-    (slug, name, reps_mode, duration_mode, distance_mode, load_mode)
+insert into public.ref_log_formats
+    (id, name, reps_mode, duration_mode, distance_mode, load_mode)
 values
     ('weight_reps', 'Weight and reps', 'required', 'none', 'none', 'required'),
     ('bodyweight_reps', 'Bodyweight reps', 'required', 'none', 'none', 'optional'),
@@ -107,11 +106,10 @@ create table public.exercises (
     id bigint generated always as identity primary key,
     slug text not null unique check (slug ~ '^[a-z0-9_]+$'),
     name text not null check (name <> ''),
+    log_format text not null references public.ref_log_formats (id) on update cascade,
+    laterality text not null references public.ref_laterality_types (id) on update cascade,
     description text,
     cues text[] not null default '{}',
-    tracking_profile_id bigint not null
-        references public.ref_tracking_profiles (id) on delete restrict,
-    laterality text not null references public.ref_laterality_types (id) on update cascade,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
 );
@@ -379,7 +377,7 @@ create function public.check_metric(
     metric text,
     mode public.metric_mode,
     present boolean,
-    profile text
+    format text
 ) returns void
 language plpgsql
 immutable
@@ -387,24 +385,24 @@ set search_path = ''
 as $$
 begin
     if mode = 'required' and not present then
-        raise exception '% is required for exercises tracked as %', metric, profile
+        raise exception '% is required for exercises logged as %', metric, format
             using errcode = 'check_violation';
     elsif mode = 'none' and present then
-        raise exception '% is not tracked for exercises tracked as %', metric, profile
+        raise exception '% is not recorded for exercises logged as %', metric, format
             using errcode = 'check_violation';
     end if;
 end;
 $$;
 
--- Checks a set against its load type and its exercise's tracking profile. Generic:
--- no rule names an exercise, a profile or a load type. Load counts as present when
+-- Checks a set against its load type and its exercise's log format. Generic:
+-- no rule names an exercise, a format or a load type. Load counts as present when
 -- load_type is set, so a band without a known resistance is loaded.
-create function public.check_set_against_profile() returns trigger
+create function public.check_set_against_log_format() returns trigger
 language plpgsql
 set search_path = ''
 as $$
 declare
-    profile public.ref_tracking_profiles;
+    format public.ref_log_formats;
 begin
     if new.load_type is not null and new.load_lb is null and not exists (
         select 1 from public.ref_load_types as t
@@ -414,25 +412,25 @@ begin
             using errcode = 'check_violation';
     end if;
 
-    select p.* into profile
+    select f.* into format
     from public.exercises as e
-    inner join public.ref_tracking_profiles as p on p.id = e.tracking_profile_id
+    inner join public.ref_log_formats as f on f.id = e.log_format
     where e.id = new.exercise_id;
     if not found then
         return new;  -- the foreign key reports the unknown exercise
     end if;
 
-    perform public.check_metric('reps', profile.reps_mode, new.reps is not null, profile.slug);
-    perform public.check_metric('duration_s', profile.duration_mode, new.duration_s is not null, profile.slug);
-    perform public.check_metric('distance_m', profile.distance_mode, new.distance_m is not null, profile.slug);
-    perform public.check_metric('load', profile.load_mode, new.load_type is not null, profile.slug);
+    perform public.check_metric('reps', format.reps_mode, new.reps is not null, format.id);
+    perform public.check_metric('duration_s', format.duration_mode, new.duration_s is not null, format.id);
+    perform public.check_metric('distance_m', format.distance_mode, new.distance_m is not null, format.id);
+    perform public.check_metric('load', format.load_mode, new.load_type is not null, format.id);
     return new;
 end;
 $$;
 
-create trigger sets_check_profile
+create trigger sets_check_log_format
 before insert or update on public.sets
-for each row execute function public.check_set_against_profile();
+for each row execute function public.check_set_against_log_format();
 
 
 -- =============================================================================
@@ -445,7 +443,7 @@ alter table public.ref_load_types enable row level security;
 alter table public.ref_laterality_types enable row level security;
 alter table public.ref_relation_types enable row level security;
 alter table public.ref_workout_sources enable row level security;
-alter table public.ref_tracking_profiles enable row level security;
+alter table public.ref_log_formats enable row level security;
 alter table public.exercises enable row level security;
 alter table public.exercise_relations enable row level security;
 alter table public.plans enable row level security;
