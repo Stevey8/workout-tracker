@@ -9,11 +9,11 @@ is no app yet: everything below is tables, views and functions.
 ```
 supabase/migrations/     the schema, one initial migration
 supabase/tests/          pgTAP tests
-supabase/scripts/        library and plan files, run by hand (never run by Supabase)
+supabase/scripts/        library and plan files, run by hand (never run by Supabase);
+                         personal, so ignored by Git
 supabase/config.jsonc    local Supabase settings
 docs/schemas/            JSON Schema of a plan version body
 docs/TODO.md             left out of v1
-docs/LEG_DAY.md          notes on the current leg day, not loaded anywhere
 ```
 
 ## Architecture
@@ -160,8 +160,8 @@ v2, see `docs/TODO.md`.
 | --- | --- | --- |
 | Schema | `supabase/migrations/` | A new migration, then `db push --remote` |
 | Reference values (`ref_` tables) | `supabase/migrations/` | A new migration with the `insert` |
-| Exercise library | `supabase/scripts/library/*.sql` | Edit the file, run it |
-| Plans | `supabase/scripts/plans/<plan>.sql` | Edit the file, run it |
+| Exercise library | `supabase/scripts/library/*.sql` (local only) | Edit the file, run it |
+| Plans | `supabase/scripts/plans/<plan>.sql` (local only) | Edit the file, run it |
 | Workouts and sets | the database only | Inserted by hand or by scripts; never in Git |
 
 The library and plan files are declarative and safe to rerun: each describes how
