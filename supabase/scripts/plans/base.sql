@@ -17,10 +17,10 @@ declare
     sessions constant jsonb := '{
         "leg": [
             "squat",
-            "single_leg_rdl",
-            "seated_leg_curl_single_leg_eccentric",
-            "bulgarian_split_squat",
-            "lateral_lunge"
+            "slrdl_db",
+            "legcurl_eccentric_sl",
+            "b_splitsquat",
+            "lat_lunge"
         ]
     }';
     unknown text[];

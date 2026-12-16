@@ -7,10 +7,10 @@ Deferred from v1.
 - **RPE:** `rpe` on `sets`, and a target RPE in the v2 brief.
 - **Secondary load:** for now free text in `notes`, such as the plate of a waiter
   walk. If it needs tracking, add `secondary_load_lb` and `secondary_load_type`
-  columns and a secondary rule in `ref_tracking_profiles`.
-- **New metrics and profiles:** such as plyo jump height or throw velocity. Each
-  new metric is a nullable column on `sets`, a mode column on `ref_tracking_profiles`,
-  one check in `check_set_against_profile()` and new test cases.
+  columns and a secondary rule in `ref_log_formats`.
+- **New metrics and log formats:** such as plyo jump height or throw velocity. Each
+  new metric is a nullable column on `sets`, a mode column on `ref_log_formats`,
+  one check in `check_set_against_log_format()` and new test cases.
 - **Cardio intensity:** heart rate, pace, power, incline, resistance level.
 
 ## Exercises
@@ -23,7 +23,7 @@ Deferred from v1.
 - **ML:** exercise clustering and cosine similarity for alternatives and
   recommendations. Write suggestions into `exercise_relations` with source and
   score columns.
-- **Profile changes:** changing an exercise's tracking profile does not recheck
+- **Log format changes:** changing an exercise's log format does not recheck
   its existing sets.
 
 ## v2: pre-workout brief
@@ -48,7 +48,7 @@ prescription logic yet. Adding them later loses nothing.
     `performed_at` becomes a date in the database's time zone (UTC on
     Supabase), so a late-evening workout can land on the next day.
 - **Prescription:** the source and logic that fill the targets.
-- **Validate brief items against tracking profiles.**
+- **Validate brief items against log formats.**
 
 ## Plans
 

@@ -1,12 +1,11 @@
--- Sets are checked against the tracking profile of their exercise.
+-- Sets are checked against the log format of their exercise.
 -- Table-driven: each row of `cases` is one set, run by the single query below.
 begin;
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 
-insert into exercises (slug, name, tracking_profile_id, laterality)
-select v.slug, v.name, p.id, v.laterality
-from (values
+insert into exercises (slug, name, log_format, laterality)
+values
     ('back_squat', 'Back squat', 'weight_reps', 'bilateral'),
     ('bulgarian_split_squat', 'Bulgarian split squat', 'weight_reps', 'per_side'),
     ('band_pull_apart', 'Band pull-apart', 'weight_reps', 'bilateral'),
@@ -16,9 +15,7 @@ from (values
     ('farmers_walk', 'Farmer''s walk', 'carry', 'bilateral'),
     ('kb_waiter_walk', 'KB waiter walk', 'carry', 'per_side'),
     ('plank', 'Plank', 'hold', 'bilateral'),
-    ('run', 'Run', 'cardio', 'bilateral')
-) as v (slug, name, profile, laterality)
-inner join ref_tracking_profiles as p on p.slug = v.profile;
+    ('run', 'Run', 'cardio', 'bilateral');
 
 insert into workouts (notes) values ('set validation');
 
@@ -35,32 +32,32 @@ insert into cases values
     ('weight_reps: band pull-apart, 15 lb band', 'band_pull_apart', 15, null, null, 15, 'band', null, null),
     ('weight_reps: back squat without load', 'back_squat', 5, null, null, null, null, null, '%load is required%'),
     ('weight_reps: back squat without reps', 'back_squat', null, 30, null, 165, 'barbell', null, '%reps is required%'),
-    ('weight_reps: back squat with duration', 'back_squat', 5, 30, null, 165, 'barbell', null, '%duration_s is not tracked%'),
+    ('weight_reps: back squat with duration', 'back_squat', 5, 30, null, 165, 'barbell', null, '%duration_s is not recorded%'),
     -- bodyweight_reps: reps required, load optional
     ('bodyweight_reps: push-up, bodyweight', 'push_up', 20, null, null, null, null, null, null),
     ('bodyweight_reps: dip with 25 lb belt', 'dip', 10, null, null, 25, 'weighted_vest_or_belt', null, null),
     ('bodyweight_reps: assisted pull-up, 40 lb machine assist', 'assisted_pull_up', 8, null, null, -40, 'machine', null, null),
     ('bodyweight_reps: push-up without reps', 'push_up', null, 30, null, null, null, null, '%reps is required%'),
-    ('bodyweight_reps: push-up with distance', 'push_up', 10, null, 5, null, null, null, '%distance_m is not tracked%'),
+    ('bodyweight_reps: push-up with distance', 'push_up', 10, null, 5, null, null, null, '%distance_m is not recorded%'),
     -- carry: load required, duration and distance optional, at least one measure
     ('carry: farmer''s walk 140 dumbbell pair, 40 s', 'farmers_walk', null, 40, null, 140, 'dumbbell_pair', null, null),
     ('carry: KB waiter walk 15 kettlebell, 20 m, plate in notes', 'kb_waiter_walk', null, null, 20, 15, 'kettlebell_single', '10 lb plate hung from elbow', null),
     ('carry: duration and distance', 'farmers_walk', null, 40, 30, 140, 'dumbbell_pair', null, null),
     ('carry: farmer''s walk without load', 'farmers_walk', null, 40, null, null, null, null, '%load is required%'),
-    ('carry: farmer''s walk with reps', 'farmers_walk', 10, 40, null, 140, 'dumbbell_pair', null, '%reps is not tracked%'),
+    ('carry: farmer''s walk with reps', 'farmers_walk', 10, 40, null, 140, 'dumbbell_pair', null, '%reps is not recorded%'),
     ('carry: neither duration nor distance', 'farmers_walk', null, null, null, 140, 'dumbbell_pair', null, '%sets_has_measure%'),
     -- hold: duration required, load optional
     ('hold: plank 60 s', 'plank', null, 60, null, null, null, null, null),
     ('hold: plank 60 s with 25 lb vest', 'plank', null, 60, null, 25, 'weighted_vest_or_belt', null, null),
     ('hold: plank without duration', 'plank', null, null, 10, null, null, null, '%duration_s is required%'),
-    ('hold: plank with reps', 'plank', 10, 60, null, null, null, null, '%reps is not tracked%'),
+    ('hold: plank with reps', 'plank', 10, 60, null, null, null, null, '%reps is not recorded%'),
     -- cardio: duration and distance optional, no load
     ('cardio: run 5000 m', 'run', null, null, 5000, null, null, null, null),
     ('cardio: run 20 min', 'run', null, 1200, null, null, null, null, null),
-    ('cardio: run with a weighted vest', 'run', null, null, 5000, 20, 'weighted_vest_or_belt', null, '%load is not tracked%'),
-    ('cardio: run with reps', 'run', 10, null, 5000, null, null, null, '%reps is not tracked%'),
+    ('cardio: run with a weighted vest', 'run', null, null, 5000, 20, 'weighted_vest_or_belt', null, '%load is not recorded%'),
+    ('cardio: run with reps', 'run', 10, null, 5000, null, null, null, '%reps is not recorded%'),
     ('cardio: run with no measure', 'run', null, null, null, null, null, null, '%sets_has_measure%'),
-    -- load convention, for every profile
+    -- load convention, for every format
     ('load: zero load', 'back_squat', 5, null, null, 0, 'barbell', null, '%sets_load_lb_not_zero%'),
     ('load: load without load_type', 'push_up', 10, null, null, 25, null, null, '%sets_load_lb_needs_type%'),
     ('load: load_type without load', 'push_up', 10, null, null, null, 'weighted_vest_or_belt', null, '%load_lb is required for load type weighted_vest_or_belt%');
@@ -89,7 +86,7 @@ select throws_like(
     $$update sets set load_lb = null, load_type = null
       where exercise_id = (select id from exercises where slug = 'back_squat')$$,
     '%load is required%',
-    'updates are checked against the profile'
+    'updates are checked against the log format'
 );
 
 -- Whether a load type may leave load_lb empty is data, not code.

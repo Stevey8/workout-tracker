@@ -7,7 +7,7 @@ is no app yet: everything below is tables, views and functions.
 ## Layout
 
 ```
-supabase/migrations/     the schema, one initial migration
+supabase/migrations/     the schema: the initial migration and later changes
 supabase/tests/          pgTAP tests
 supabase/scripts/        library and plan files, run by hand (never run by Supabase)
 supabase/config.jsonc    local Supabase settings
@@ -20,7 +20,7 @@ docs/LEG_DAY.md          notes on the current leg day, not loaded anywhere
 
 ```
 exercise library  ->  plan        ->  workout  ->  post-workout log
-(+ tracking profiles,  (versions)                    (sets)
+(+ log formats,       (versions)                    (sets)
    relations)
 ```
 
@@ -28,7 +28,7 @@ exercise library  ->  plan        ->  workout  ->  post-workout log
 
 | Layer | Tables | Holds |
 | --- | --- | --- |
-| Library | `ref_tracking_profiles`, `exercises`, `exercise_relations` | What exercises exist and how each is measured. Edited in place. |
+| Library | `ref_log_formats`, `exercises`, `exercise_relations` | What exercises exist and what a set of each records. Edited in place. |
 | Plan | `plans`, `plan_versions` | Session templates: which exercises each session can include. No sets, reps or loads. |
 | Workout | `workouts` | One workout, stamped with the plan version it came from. |
 | Log | `sets` | One row per set actually performed. |
@@ -36,7 +36,9 @@ exercise library  ->  plan        ->  workout  ->  post-workout log
 ### Lookup lists
 
 Tables starting with `ref_` hold reference data, so they sit together in the
-Table Editor. Four of them hold allowed values as rows, each with a description:
+Table Editor. Each is keyed by its value as text (`id`), so a row that uses one
+stores the readable value itself. Four of them hold allowed values as rows, each
+with a description:
 
 | Table | Values of | Rows |
 | --- | --- | --- |
@@ -47,17 +49,18 @@ Table Editor. Four of them hold allowed values as rows, each with a description:
 
 Add, rename or delete a row to change them, with no migration. A rename updates
 the rows that use it; a value in use cannot be deleted. The fifth,
-`ref_tracking_profiles`, is described below.
+`ref_log_formats`, works the same way and is described below; its `id` is the
+value of `exercises.log_format`.
 
 `metric_mode` (`required`, `optional`, `none`) stays an enum: the validation is
 written in exactly these three values, so a new one would need new code anyway.
 
-### Tracking profiles
+### Log formats
 
-A profile says how an exercise is measured. Each metric (`reps`, `duration`,
+A log format says what a set of an exercise records. Each metric (`reps`, `duration`,
 `distance`, `load`) is `required`, `optional` or `none`:
 
-| Profile | reps | duration | distance | load |
+| Format | reps | duration | distance | load |
 | --- | --- | --- | --- | --- |
 | `weight_reps` | required | none | none | required |
 | `bodyweight_reps` | required | none | none | optional |
@@ -65,7 +68,7 @@ A profile says how an exercise is measured. Each metric (`reps`, `duration`,
 | `hold` | none | required | none | optional |
 | `cardio` | none | optional | optional | none |
 
-These five rows are reference data in the migration. A new profile over these
+These five rows are reference data in the migrations. A new format over these
 metrics is a new row, with no code change. Every set also needs at least one of
 reps, duration or distance, which covers carries and cardio.
 
@@ -133,10 +136,10 @@ such as a plate hung from the elbow, goes in `notes`.
 
 ### Validation
 
-A trigger checks each set against its exercise's tracking profile: `required`
+A trigger checks each set against its exercise's log format: `required`
 metrics must be present, `none` metrics must be absent. A set counts as loaded
 when it has a `load_type`. The trigger has no rules for any particular exercise
-or profile, so adding a profile needs no change to it.
+or format, so adding a format needs no change to it.
 
 Every table has row level security without policies, so only the owner can read
 or write. This keeps them out of Supabase's public API until policies are added.
@@ -182,7 +185,7 @@ needs about 8 GB of Docker images; Postgres alone is 1.6 GB.
 ```sh
 # Postgres only, enough for the tests
 npx supabase start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
-npx supabase db reset  # recreate the database from the migration
+npx supabase db reset  # recreate the database from the migrations
 npx supabase test db   # run the pgTAP tests, on a freshly reset database
 npx supabase stop
 ```

@@ -3,10 +3,9 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select plan(9);
 
-insert into exercises (slug, name, tracking_profile_id, laterality)
-select v.slug, v.slug, p.id, 'bilateral'
-from (values ('goblet_squat'), ('back_squat'), ('front_squat'), ('box_squat')) as v (slug)
-cross join ref_tracking_profiles as p where p.slug = 'weight_reps';
+insert into exercises (slug, name, log_format, laterality)
+select v.slug, v.slug, 'weight_reps', 'bilateral'
+from (values ('goblet_squat'), ('back_squat'), ('front_squat'), ('box_squat')) as v (slug);
 
 create function pg_temp.ex(text) returns bigint language sql as
 $$ select id from public.exercises where slug = $1 $$;

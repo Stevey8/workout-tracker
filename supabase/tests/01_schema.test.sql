@@ -1,27 +1,28 @@
 -- Tables, reference data, row level security and access.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(13);
+select plan(14);
 
 select tables_are(
     'public',
     array[
         'ref_load_types', 'ref_laterality_types', 'ref_relation_types', 'ref_workout_sources',
-        'ref_tracking_profiles', 'exercises', 'exercise_relations', 'plans',
+        'ref_log_formats', 'exercises', 'exercise_relations', 'plans',
         'plan_versions', 'workouts', 'sets'
     ]
 );
 
 select results_eq(
-    $$select slug, reps_mode::text, duration_mode::text, distance_mode::text, load_mode::text
-      from ref_tracking_profiles order by id$$,
+    $$select id, reps_mode::text, duration_mode::text, distance_mode::text, load_mode::text
+      from ref_log_formats order by array_position(
+          array['weight_reps', 'bodyweight_reps', 'carry', 'hold', 'cardio'], id)$$,
     $$values
         ('weight_reps', 'required', 'none', 'none', 'required'),
         ('bodyweight_reps', 'required', 'none', 'none', 'optional'),
         ('carry', 'none', 'optional', 'optional', 'required'),
         ('hold', 'none', 'required', 'none', 'optional'),
         ('cardio', 'none', 'optional', 'optional', 'none')$$,
-    'the 5 tracking profiles are reference data'
+    'the 5 log formats are reference data'
 );
 
 select results_eq(
@@ -49,8 +50,8 @@ select is(
     'no seed data'
 );
 
-insert into exercises (slug, name, tracking_profile_id, laterality, updated_at)
-select 'sample', 'Sample', id, 'bilateral', '2000-01-01' from ref_tracking_profiles where slug = 'hold';
+insert into exercises (slug, name, log_format, laterality, updated_at)
+values ('sample', 'Sample', 'hold', 'bilateral', '2000-01-01');
 update exercises set name = 'Renamed' where slug = 'sample';
 select ok(
     (select updated_at > '2000-01-01' from exercises where slug = 'sample'),
@@ -58,14 +59,14 @@ select ok(
 );
 
 select throws_ok(
-    $$insert into exercises (slug, name, tracking_profile_id, laterality)
-      select 'Bad Slug', 'Bad', id, 'bilateral' from ref_tracking_profiles limit 1$$,
+    $$insert into exercises (slug, name, log_format, laterality)
+      values ('Bad Slug', 'Bad', 'hold', 'bilateral')$$,
     '23514', null, 'exercise slugs are lowercase'
 );
 
 select throws_ok(
-    $$insert into exercises (slug, name, tracking_profile_id)
-      select 'no_laterality', 'No laterality', id from ref_tracking_profiles limit 1$$,
+    $$insert into exercises (slug, name, log_format)
+      values ('no_laterality', 'No laterality', 'hold')$$,
     '23502', null, 'laterality is required'
 );
 
@@ -80,6 +81,11 @@ select is(
     (select laterality from exercises where slug = 'sample'), 'unilateral',
     'renaming a lookup value updates the rows that use it'
 );
+update ref_log_formats set id = 'isometric' where id = 'hold';
+select is(
+    (select log_format from exercises where slug = 'sample'), 'isometric',
+    'renaming a log format updates the exercises that use it'
+);
 
 select throws_ok(
     $$insert into workouts (source) values ('strava')$$,
@@ -88,7 +94,7 @@ select throws_ok(
 
 -- The API roles of Supabase have grants on the public schema.
 set local role anon;
-select is((select count(*)::int from ref_tracking_profiles), 0, 'anon sees no rows');
+select is((select count(*)::int from ref_log_formats), 0, 'anon sees no rows');
 select throws_ok(
     $$select commit_plan_version('any', '{}')$$, '42501', null, 'anon cannot call the functions'
 );
