@@ -12,7 +12,7 @@ with full access as the project owner.
 supabase/migrations/     the schema, one initial migration
 supabase/tests/          pgTAP tests
 supabase/examples/       example user, library, plan and workout files to load and copy
-supabase/scripts/        my own library and plan files, run by hand; ignored by Git
+supabase/scripts/        load.sh, plus my own library and plan files (ignored by Git)
 supabase/config.jsonc    local Supabase settings
 docs/schemas/            JSON Schema of a plan version body
 docs/TODO.md             left out of v1
@@ -249,13 +249,11 @@ email, through `owner_id_for('you@example.com')`. Copy the files in
 `supabase/examples/` to `supabase/scripts/` to start your own.
 
 ```sh
-# every library file, then every plan file
-for f in supabase/scripts/library/*.sql supabase/scripts/plans/*.sql; do
-  npx supabase db query --remote -f "$f"
-done
+supabase/scripts/load.sh --remote   # every library file, then every plan file
 ```
 
-Leave out `--remote` to run them locally.
+Leave out `--remote` to load the local database. The script stops at the first
+file that fails, so a plan never runs against a library that did not load.
 
 ## Local setup
 
