@@ -68,21 +68,35 @@ prescription logic yet. Adding them later loses nothing.
   `external_id` for dedupe), with one cardio set.
 - **Backfill** of older logs, **Notion sync**, **Claude integration**.
 
-## Users and app
-
-- **Per-user settings:** a `profiles` table, one row per user, for preferences
-  such as kg or lb for display (storage stays in lb) and a display name.
-- **Roles:** an in-app admin role (a `role` column or a custom claim), if an app
-  ever needs one. The project owner already has full access through Supabase.
-- **`private` schema:** move internal functions (`check_metric`, `owner_id_for`)
-  into a schema the API does not expose, instead of revoking their execute grants.
-- **Shared exercise catalog:** allow `owner_id` null for catalog exercises that
-  every user can read, and `based_on_exercise_id` for a user's copy of one.
-- **Frontend:** Streamlit first; sign-in through Supabase Auth.
-- **Sign-ups:** when an app takes sign-ups, turn them on with email confirmation,
-  rate limits and a privacy note.
-
 ## Tooling
 
 - **CI:** run `supabase test db` in GitHub Actions (for example with
   `supabase/setup-cli`). There is no CI workflow at the moment.
+
+
+---
+# Future Work (Do Later)
+
+## Database
+
+### for users
+- add a profile table for each user (`public.profiles`) with one row per user keyed by their auth id
+  - include content like 
+    - preference (lb vs kg) *NOTE: for plate conversion, keep a conversion table like 20kg <-> 45lbs,
+    instead of direct conversion, since no one would have an exact 20.4117kg plate 
+- shared exercise catalog, if users should start from a pre-compiled library:
+  allow `owner_id` null for catalog exercises every user can read, and add
+  `based_on_exercise_id` for a user's copy of one (also the start of handling
+  duplicates)
+- roles: an in-app admin role (a `role` column or a custom claim), only if an
+  app needs one; the project owner already has full access through Supabase
+
+### for security
+- `private` schema: move internal functions (`check_metric`, `owner_id_for`) into
+  a schema the API does not expose, instead of revoking their execute grants
+
+## App
+
+- frontend: Streamlit first, with sign-in through Supabase Auth
+- before taking sign-ups: turn them on with email confirmation, rate limits and
+  a privacy note (keep them off on the hosted project until then)
