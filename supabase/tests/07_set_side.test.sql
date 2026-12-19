@@ -1,7 +1,7 @@
 -- The side of a set against the laterality of its exercise.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(12);
+select plan(13);
 
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000a', 'test@example.com');
 set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-00000000000a"}';
@@ -37,6 +37,12 @@ select throws_like($$select pg_temp.log('lunge', 2, 'right')$$, '%side is not re
 
 select throws_like(
     $$update sets set side = null where side = 'left'$$, '%side is required%', 'updates are checked too'
+);
+
+select is(
+    (select string_agg(column_name, ', ' order by ordinal_position) from information_schema.columns
+     where table_schema = 'public' and table_name = 'set_log' and ordinal_position between 10 and 13),
+    'exercise_name, side, set_id, set_number', 'set_log shows the side next to the exercise'
 );
 
 select * from finish();

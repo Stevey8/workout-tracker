@@ -96,8 +96,8 @@ select results_eq(
 
 create temp table workout as
 with w as (
-    insert into workouts (plan_version_id, session_key, scheduled_for)
-    select plan_version_id, 'leg', '2026-12-20' from current_plans where slug = 'base'
+    insert into workouts (plan_version_id, session_key)
+    select plan_version_id, 'leg' from current_plans where slug = 'base'
     returning id
 )
 select id from w;

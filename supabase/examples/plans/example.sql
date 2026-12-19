@@ -15,6 +15,7 @@ declare
     owner_email constant text := 'demo@example.com';
     plan_slug constant text := 'example';
     plan_name constant text := 'Example';
+    started_on constant date := '2026-12-14';  -- first day it was followed, or null
     change_note constant text := 'Lower and upper';
     sessions constant jsonb := '{
         "lower": ["back_squat", "romanian_deadlift", "split_squat", "farmers_walk"],
@@ -43,9 +44,9 @@ begin
     into new_body
     from jsonb_each(sessions) as s;
 
-    insert into public.plans (owner_id, slug, name) values (owner, plan_slug, plan_name)
-    on conflict (owner_id, slug) do update set name = excluded.name
-    where plans.name is distinct from excluded.name;
+    insert into public.plans (owner_id, slug, name, started_on) values (owner, plan_slug, plan_name, started_on)
+    on conflict (owner_id, slug) do update set name = excluded.name, started_on = excluded.started_on
+    where (plans.name, plans.started_on) is distinct from (excluded.name, excluded.started_on);
 
     if new_body is distinct from (select c.body from public.current_plans as c where c.slug = plan_slug and c.owner_id = owner) then
         result := public.commit_plan_version(plan_slug, new_body, change_note, owner);

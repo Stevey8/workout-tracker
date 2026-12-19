@@ -2,8 +2,9 @@
 
 A workout tracker backend on Supabase: Postgres, Auth and row level security.
 The database holds each user's exercise library, training plan and its history,
-and the log of every workout. There is no app yet: everything below is tables,
-views and functions, reachable from the Supabase API as a signed-in user, or
+and the log of every workout. A small Python agent on top logs
+workouts from plain notes and answers questions about them. There is no app yet:
+the rest is tables, views and functions, reachable from the Supabase API as a signed-in user, or
 with full access as the project owner.
 
 ## Layout
@@ -14,6 +15,10 @@ supabase/tests/          pgTAP tests
 supabase/examples/       example user, library, plan and workout files to load and copy
 supabase/scripts/        my own library, plan and workout files (ignored by Git)
 supabase/config.jsonc    local Supabase settings
+src/workout_agent/       the Python agent: log from notes, ask questions
+tests/                   its tests, no network
+evals/                   how well it reads real notes (the notes are ignored by Git)
+conventions.example.json how one user writes their logs
 docs/schemas/            JSON Schema of a plan version body
 docs/TODO.md             left out of v1
 ```
@@ -141,6 +146,24 @@ Each exercise has a `laterality`:
 An exercise can have any number of each. A pair cannot repeat the same type, and
 an exercise cannot relate to itself. Alternatives live here, not in the plan.
 
+### Why plans take two tables and three views
+
+A plan changes while the workouts done under it must not. So what is stored is
+split by how it changes, and what is read is computed from that.
+
+| | Kind | Answers | Changes |
+| --- | --- | --- | --- |
+| `plans` | table | Which plans exist, and since when? One row per plan: `slug` (permanent), `name` (display), `started_on`. | Edited in place |
+| `plan_versions` | table | What did the plan say at the time? One full snapshot per change. Workouts point here. | Only added to |
+| `current_plans` | view | What is the plan now? One row per plan, its latest version. | Computed |
+| `current_plan_sessions` | view | Where am I in it? One row per session: its exercises, times done, last done. | Computed |
+| `current_plan_exercises` | view | What exactly do I do? One row per exercise, in order. | Computed |
+
+With `plans` alone, editing a session would rewrite what past workouts had
+followed. With `plan_versions` alone, the name and start date would be repeated in
+every version. The views store nothing, so they cannot be out of date. To look at
+the plan, start with `current_plan_sessions`; `body` is for functions.
+
 ### Plan versions
 
 Plans are versioned like Git commits, with linear history. Each change inserts a
@@ -217,11 +240,12 @@ suggests and never switches.
 
 ### Querying
 
-Three views, all under the same RLS as the tables:
+Four views, all under the same RLS as the tables:
 
 | View | One row per |
 | --- | --- |
-| `current_plans` | Plan, with its latest version |
+| `current_plans` | Plan, with its latest version, start date and a list of its sessions |
+| `current_plan_sessions` | Session of the current plan, with its exercises, how often and when it was last done |
 | `current_plan_exercises` | Exercise of each session of the current plan, in order, with its name, log format and laterality |
 | `set_log` | Set performed, with its workout, plan version and exercise |
 
@@ -243,6 +267,46 @@ curl "$SUPABASE_URL/rest/v1/set_log?exercise_slug=eq.back_squat&order=performed_
 
 The pre-workout brief (targets and the last log of each exercise) is planned for
 v2, see `docs/TODO.md`.
+
+## Agent
+
+`workout log` saves one workout from notes as people write them. `workout chat`
+answers questions about past workouts, and logs too.
+
+```
+squat 60x6, progress to 60x7     ->  3 x 6 reps @ 165 lb total (barbell)
+b squat 30x6                     ->  3 x 6 reps each side @ 60 lb total (dumbbell_pair)
+```
+
+Logging is a fixed pipeline with one model call:
+
+| Step | Where | By |
+| --- | --- | --- |
+| Read the notes into fields, as written | `parse.py` | Claude, with a fixed output schema |
+| Total weight, sides, default sets, what is missing | `convert.py` | Code |
+| Show what will be saved and ask | `log.py` | The user |
+| Check and save, all or nothing | `log_workout` | Postgres |
+
+Chat (`agent.py`) is an agent: Claude picks from four tools (`get_plan`,
+`get_history`, `log_notes`, `remember`) until it can answer. The two that change
+anything ask the user inside the tool, so the model cannot skip that.
+
+How someone writes their logs is data, in `conventions.json` (copy
+`conventions.example.json`): default sets, per side or total, bar weights, usual
+equipment, nicknames. `remember` adds to it. The database only gets standard values.
+
+Workouts on or after the plan's `started_on` are stamped with its current version.
+Earlier ones are saved without a plan.
+
+The agent signs in as the user, so row level security applies to it.
+
+```sh
+cp .env.example .env                          # fill in
+uv run --env-file .env workout log notes.txt  # or without a file, to paste notes
+uv run --env-file .env workout chat
+uv run pytest
+uv run --env-file .env python evals/run.py    # calls the Claude API
+```
 
 ## Changing data
 
