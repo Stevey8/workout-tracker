@@ -198,6 +198,12 @@ or format, so adding a format needs no change to it.
    `plan_version_id` from `current_plans` and the `session_key`.
 3. **Log sets:** insert one row per set into `sets`.
 
+Or do steps 2 and 3 in one call with `log_workout(workout, overwrite)`, which
+saves the whole workout or nothing. It takes standard values only (total load,
+one row per set and side, exercise slugs), so any shorthand is converted before
+the call. Its format is described in
+[the migration](supabase/migrations/20261219220000_log_workout.sql).
+
 As a signed-in user, `owner_id` fills itself in. See
 [supabase/examples/workouts/example.sql](supabase/examples/workouts/example.sql)
 for a whole workout.

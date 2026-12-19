@@ -74,7 +74,7 @@ begin
 
     insert into public.workouts (owner_id, session_key, performed_at, external_id, notes)
     select owner, w.session, (w.day + coalesce(w.start_time, '12:00')) at time zone time_zone,
-        format('backfill-%s-%s', w.day, w.session), w.notes
+        format('%s-%s', w.day, w.session), w.notes
     from new_workouts as w
     on conflict (owner_id, external_id) do update set
         performed_at = excluded.performed_at,
@@ -83,13 +83,13 @@ begin
     delete from public.sets as old
     using public.workouts as w, new_workouts as n
     where old.workout_id = w.id and w.owner_id = owner
-        and w.external_id = format('backfill-%s-%s', n.day, n.session);
+        and w.external_id = format('%s-%s', n.day, n.session);
 
     insert into public.sets (owner_id, workout_id, exercise_id, set_number, side, reps, duration_s, distance_m, load_lb, load_type, notes)
     select owner, w.id, e.id, n.set_number, n.side, n.reps, n.duration_s, n.distance_m, n.load_lb, n.load_type, n.notes
     from new_sets as n
     inner join public.workouts as w on w.owner_id = owner
-        and w.external_id = format('backfill-%s-%s', n.day, n.session)
+        and w.external_id = format('%s-%s', n.day, n.session)
     inner join public.exercises as e on e.owner_id = owner and e.slug = n.exercise;
 
     raise notice 'saved % workouts, % sets',

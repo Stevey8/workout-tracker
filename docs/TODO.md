@@ -51,9 +51,12 @@ Out of scope: frontend, public sign-ups, integrations (see Future Work).
 
 ([scope](#v2-scope))
 
-- **`log_workout`:** one function that takes a workout and its sets as JSON,
-  stamps the current plan version, validates against log formats, and skips a
-  rerun by `external_id`.
+- **`log_workout`:** done. Standard values in, all or nothing.
+- **Conventions per user:** how someone writes logs (default sets, bar weight, per
+  hand or total, usual equipment per exercise) is data that belongs to the user.
+  The agent proposes a rule when it sees a pattern, the user confirms it, and the
+  parser follows it. The log itself only ever holds standard values.
+- **Goals:** "progress to 60x7" is free text in the workout notes for now.
 - **Shorthand parsing:** translate notes into the unified load form. For
   example, "squat 60" is 60 lb per side on a 45 lb bar, so barbell 165;
   "bulgarian squat 30" is 30 lb dumbbells per hand, so dumbbell_pair 60;
