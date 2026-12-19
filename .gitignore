@@ -15,6 +15,10 @@ dist/
 # os
 .DS_Store
 
+# supabase CLI local state
+supabase/.branches
+supabase/.temp
+
 # personal: my program and notes stay local, out of the public repo
 supabase/scripts/library/*.sql
 supabase/scripts/plans/*.sql
