@@ -1,6 +1,90 @@
 # TODO
 
-Deferred from v1.
+## V2: a logging system Claude can read
+
+The database is the source of truth for training history. After each workout,
+Claude (or I) can see what I did last week and work out progression or changes
+from there. No frontend in V2.
+
+**Done when:** Claude can answer "what did I do last leg day, and what should I do
+this week?" from the database alone, and a workout gets logged without writing
+SQL by hand.
+
+### V2 scope
+
+1. [Agent access](#1-agent-access): Claude can reach the database safely.
+2. [Query views](#2-query-views): last time per exercise, week over week, progress.
+3. [Logging path](#3-logging-path) (side quest): log a workout in one call, from
+   shorthand.
+4. [Pre-workout brief](#4-pre-workout-brief) (side quest): today's session next
+   to last time's sets.
+5. [ML and deep learning](#5-ml-and-deep-learning): the preferred path once the
+   data is ready.
+
+Out of scope: frontend, public sign-ups, integrations (see Future Work).
+
+### V2 details
+
+#### 1. Agent access
+
+([scope](#v2-scope))
+
+- How Claude connects is still open: signed in as me through Supabase Auth (RLS
+  applies as is), a dedicated read-only role, or an MCP server.
+- Start read-only. Writes, when added, go through functions such as
+  `log_workout` (item 3), never direct table access.
+- Never give the agent the service role key.
+
+#### 2. Query views
+
+([scope](#v2-scope))
+
+- **Last log:** for each exercise, the sets of the latest workout that logged it.
+- **Week over week:** a session's sets this week next to the previous time.
+- **Progress:** top load, volume and reps over time per exercise.
+- A workout's day is `performed_at`, else `scheduled_for`, else `created_at`.
+  `performed_at` becomes a date in UTC on Supabase, so a late-evening workout
+  can land on the next day.
+- New migration, `security_invoker` views, with pgTAP tests.
+
+#### 3. Logging path
+
+([scope](#v2-scope))
+
+- **`log_workout`:** one function that takes a workout and its sets as JSON,
+  stamps the current plan version, validates against log formats, and skips a
+  rerun by `external_id`.
+- **Shorthand parsing:** translate notes into the unified load form. For
+  example, "squat 60" is 60 lb per side on a 45 lb bar, so barbell 165;
+  "bulgarian squat 30" is 30 lb dumbbells per hand, so dumbbell_pair 60;
+  "4 lengths" is a distance if the length is known. Needs per-exercise defaults
+  such as bar weight and the implied `load_type`. Claude can do the parsing and
+  call `log_workout`.
+
+#### 4. Pre-workout brief
+
+([scope](#v2-scope))
+
+- **`start_workout(plan_slug, session_key, scheduled_for)`:** creates a workout
+  stamped with the current plan version, refusing a session that is not in it.
+- **Brief:** the session's exercises with last time's sets (from the last log
+  view). No automatic targets yet.
+- Open: match on the exercise only, or also on `load_type`? Fall back to an
+  alternative when an exercise was never logged?
+- Later: stored `brief_items` with targets and a `prescription_source`, so
+  targets can be compared with what was done, once progression rules are
+  written down.
+
+#### 5. ML and deep learning
+
+([scope](#v2-scope))
+
+- Once the data is ready, ML and deep learning are a preferred path (my role is
+  in data science). Ideas so far are under Exercises below.
+
+---
+
+# Deferred from v1
 
 ## Metrics and loads
 
@@ -26,47 +110,16 @@ Deferred from v1.
 - **Log format changes:** changing an exercise's log format does not recheck
   its existing sets.
 
-## v2: pre-workout brief
-
-Left out of v1: briefs would only have held empty targets, as there is no
-prescription logic yet. Adding them later loses nothing.
-
-- **`brief_items`:** one row per exercise of a workout, with its targets: sets,
-  reps, duration, distance, `load_lb` and `load_type` (same load convention as
-  `sets`), plus `prescription_source` and notes. Stored, so targets can later be
-  compared with what was done.
-- **`start_workout` or `create_brief(plan_slug, session_key, scheduled_for)`:**
-  creates a workout stamped with the current plan version, and its brief items
-  from the session, refusing a session that is not in that version.
-- **Last log view:** for each exercise, the sets of the latest workout that
-  logged it. A Python or SQL script can combine it with the current session to
-  build the brief. Open details:
-  - Match on the exercise only, or also on `load_type`?
-  - Fall back to an alternative or a progression when the exercise was never
-    logged?
-  - A workout's day is `performed_at`, else `scheduled_for`, else `created_at`.
-    `performed_at` becomes a date in the database's time zone (UTC on
-    Supabase), so a late-evening workout can land on the next day.
-- **Prescription:** the source and logic that fill the targets.
-- **Validate brief items against log formats.**
-
 ## Plans
 
 - **Plan-specific swaps:** alternatives valid in one phase only, as a plan body
   field, if global alternatives are not enough.
-- **Progress views:** top load, volume and reps over time per exercise, as the
-  old `v_progress` did.
 
 ## Input and integrations
 
-- **Input parsing:** translate shorthand into the unified load form. For example,
-  "squat 60" is 60 lb per side on a 45 lb bar, so barbell 165; "bulgarian squat
-  30" is 30 lb dumbbells per hand, so dumbbell_pair 60; "4 lengths" is a distance
-  if the length is known. Needs per-exercise defaults such as bar weight and the
-  implied `load_type`.
 - **Apple Health / Apple Watch import** into `workouts` (`source` apple_health,
   `external_id` for dedupe), with one cardio set.
-- **Backfill** of older logs, **Notion sync**, **Claude integration**.
+- **Notion sync.**
 
 ## Tooling
 
