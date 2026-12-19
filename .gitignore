@@ -24,5 +24,6 @@ supabase/scripts/library/*.sql
 supabase/scripts/plans/*.sql
 supabase/scripts/workouts/*.sql
 evals/cases/
+conventions.json
 docs/LEG_DAY.md
 docs/resume.md

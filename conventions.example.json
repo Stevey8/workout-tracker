@@ -1,0 +1,8 @@
+{
+  "time_zone": "America/New_York",
+  "default_sets": 3,
+  "weight_written_as": {"barbell": "per_side", "ez_bar": "per_side", "dumbbell_pair": "per_side"},
+  "bar_lb": {"barbell": 45, "ez_bar": 20},
+  "equipment": {"back_squat": "barbell", "split_squat": "dumbbell_pair"},
+  "nicknames": {"rdl": "romanian_deadlift"}
+}

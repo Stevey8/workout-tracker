@@ -1,0 +1,126 @@
+from datetime import date
+
+import pytest
+
+from workout_agent.conventions import Conventions
+from workout_agent.convert import describe, to_workout, total_lb
+from workout_agent.parse import Entry, ParsedLog
+
+TODAY = date(2026, 12, 19)
+LOAD_TYPES = ["band", "barbell", "dumbbell_pair", "dumbbell_single", "machine", "trap_bar"]
+LIBRARY = [
+    {"slug": "back_squat", "log_format": "weight_reps", "laterality": "bilateral"},
+    {"slug": "split_squat", "log_format": "weight_reps", "laterality": "per_side"},
+    {"slug": "pull_up", "log_format": "bodyweight_reps", "laterality": "bilateral"},
+    {"slug": "side_plank", "log_format": "hold", "laterality": "per_side"},
+]
+MINE = Conventions(
+    default_sets=3,
+    weight_written_as={"barbell": "per_side", "dumbbell_pair": "per_side", "trap_bar": "per_side"},
+    bar_lb={"barbell": 45},
+    equipment={"back_squat": "barbell", "split_squat": "dumbbell_pair"},
+)
+
+
+def entry(exercise, **fields) -> Entry:
+    return Entry(**{**dict.fromkeys(Entry.model_fields), "written_name": exercise or "??", "exercise": exercise, **fields})
+
+
+def convert(*entries, conventions=MINE, **fields):
+    log = ParsedLog(**{"day": "2026-12-14", "time": None, "session": "leg", "note": None, "unclear": [], **fields},
+                    entries=list(entries))
+    return to_workout(log, library=LIBRARY, load_types=LOAD_TYPES, conventions=conventions, today=TODAY)
+
+
+@pytest.mark.parametrize("weight, load_type, weight_is, total", [
+    (60, "barbell", None, 165),
+    (30, "dumbbell_pair", None, 60),
+    (40, "machine", None, 40),
+    (165, "barbell", "total", 165),  # the notes beat the convention
+    (20, "machine", "per_side", 40),
+])
+def test_total(weight, load_type, weight_is, total):
+    assert total_lb(weight, load_type, MINE, weight_is) == total
+
+
+def test_the_same_notes_mean_something_else_for_another_user():
+    other = Conventions(default_sets=5, equipment={"back_squat": "barbell"})
+    workout, questions = convert(entry("back_squat", weight=165, reps=5), conventions=other)
+    assert not questions
+    assert [(s["set"], s["load_lb"]) for s in workout["sets"]] == [(i, 165) for i in range(1, 6)]
+
+
+def test_per_side_is_one_row_per_side():
+    workout, questions = convert(entry("split_squat", weight=30, reps=6))
+    assert not questions
+    assert [(s["set"], s["side"]) for s in workout["sets"]] == [(i, s) for i in (1, 2, 3) for s in ("left", "right")]
+    assert workout["sets"][0] == {
+        "exercise": "split_squat", "set": 1, "side": "left", "reps": 6, "load_lb": 60, "load_type": "dumbbell_pair"}
+
+
+def test_sides_that_differ_share_set_numbers():
+    workout, _ = convert(
+        entry("split_squat", weight=30, reps=8, sets=2),
+        entry("split_squat", weight=30, reps=8, sets=1, side="left"),
+        entry("split_squat", weight=30, reps=6, sets=1, side="right"))
+    assert [(s["set"], s["side"], s["reps"]) for s in workout["sets"][-2:]] == [(3, "left", 8), (3, "right", 6)]
+
+
+def test_set_numbers_go_on_when_sets_differ():
+    workout, _ = convert(entry("back_squat", weight=60, reps=6, sets=2), entry("back_squat", weight=60, reps=5, sets=1))
+    assert [(s["set"], s["reps"]) for s in workout["sets"]] == [(1, 6), (2, 6), (3, 5)]
+
+
+def test_bodyweight_and_holds_need_no_load():
+    workout, questions = convert(entry("pull_up", reps=8, sets=1), entry("side_plank", duration_s=30, sets=1))
+    assert not questions
+    assert workout["sets"][0] == {"exercise": "pull_up", "set": 1, "reps": 8}
+    assert workout["sets"][1] == {"exercise": "side_plank", "set": 1, "side": "left", "duration_s": 30}
+
+
+@pytest.mark.parametrize("day, session, plan", [
+    ("2026-12-14", "leg", "base"),
+    ("2026-12-13", "leg", None),  # before the plan began
+    ("2026-12-14", "swim", None),  # not a session of the plan
+])
+def test_the_plan_is_stamped_only_while_it_was_followed(day, session, plan):
+    base = {"slug": "base", "started_on": "2026-12-14", "sessions": {"leg": []}}
+    log = ParsedLog(day=day, time=None, session=session, note=None, unclear=[], entries=[entry("pull_up", reps=8)])
+    workout, _ = to_workout(
+        log, library=LIBRARY, load_types=LOAD_TYPES, conventions=MINE, today=TODAY, plan=base)
+    assert workout.get("plan") == plan
+
+
+def test_notes_keep_their_exercise():
+    workout, _ = convert(entry("back_squat", weight=60, reps=6, note="progress to 60x7"), note="slept badly")
+    assert workout["notes"] == "slept badly; back_squat: progress to 60x7"
+
+
+@pytest.mark.parametrize("log, question", [
+    (lambda: convert(entry("pull_up", reps=8), day=None), "What date"),
+    (lambda: convert(entry("pull_up", reps=8), day="2026-12-25"), "in the future"),
+    (lambda: convert(entry("pull_up", reps=8), day="Monday"), "What date and time"),
+    (lambda: convert(entry("pull_up", reps=8), session=None), "Which session"),
+    (lambda: convert(), "no sets"),
+    (lambda: convert(entry(None, reps=8)), "not in your library"),
+    (lambda: convert(entry("back_squat", reps=8)), "What weight"),
+    (lambda: convert(entry("pull_up", reps=8, weight=25)), "What equipment"),
+    (lambda: convert(entry("pull_up")), "How many reps"),
+    (lambda: convert(entry("side_plank")), "How long"),
+    (lambda: convert(entry("back_squat", reps=8, weight=50, equipment="trap_bar")), "trap_bar weigh"),
+    (lambda: convert(entry("pull_up", reps=8), conventions=Conventions()), "How many sets"),
+    (lambda: convert(entry("pull_up", reps=8), unclear=["Is 3x8 sets x reps?"]), "Is 3x8"),
+])
+def test_what_is_missing_is_asked(log, question):
+    _, questions = log()
+    assert len(questions) == 1 and question in questions[0]
+
+
+def test_time_is_local_and_noon_when_unknown():
+    assert convert(entry("pull_up", reps=8))[0]["performed_at"] == "2026-12-14T12:00:00-05:00"
+    assert convert(entry("pull_up", reps=8), day="2026-07-01", time="18:30")[0]["performed_at"] == "2026-07-01T18:30:00-04:00"
+
+
+def test_describe_shows_totals():
+    text = describe(convert(entry("split_squat", weight=30, reps=6))[0])
+    assert "3 x 6 reps each side @ 60 lb total (dumbbell_pair)" in text

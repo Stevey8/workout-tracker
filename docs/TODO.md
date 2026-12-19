@@ -42,7 +42,7 @@ Out of scope: frontend, public sign-ups, integrations (see Future Work).
 - **Last log:** for each exercise, the sets of the latest workout that logged it.
 - **Week over week:** a session's sets this week next to the previous time.
 - **Progress:** top load, volume and reps over time per exercise.
-- A workout's day is `performed_at`, else `scheduled_for`, else `created_at`.
+- A workout's day is `performed_at`, else `created_at`.
   `performed_at` becomes a date in UTC on Supabase, so a late-evening workout
   can land on the next day.
 - New migration, `security_invoker` views, with pgTAP tests.
@@ -52,25 +52,16 @@ Out of scope: frontend, public sign-ups, integrations (see Future Work).
 ([scope](#v2-scope))
 
 - **`log_workout`:** done. Standard values in, all or nothing.
-- **Conventions per user:** how someone writes logs (default sets, bar weight, per
-  hand or total, usual equipment per exercise) is data that belongs to the user.
-  The agent proposes a rule when it sees a pattern, the user confirms it, and the
-  parser follows it. The log itself only ever holds standard values.
+- **Parser and chat agent:** a first version, in `src/workout_agent/`.
+- **Conventions per user:** a local file for now (`conventions.json`). Move it to a
+  table, one row per user, before anyone else uses the agent.
 - **Goals:** "progress to 60x7" is free text in the workout notes for now.
-- **Shorthand parsing:** translate notes into the unified load form. For
-  example, "squat 60" is 60 lb per side on a 45 lb bar, so barbell 165;
-  "bulgarian squat 30" is 30 lb dumbbells per hand, so dumbbell_pair 60;
-  "4 lengths" is a distance if the length is known. Needs per-exercise defaults
-  such as bar weight and the implied `load_type`. Claude can do the parsing and
-  call `log_workout`.
 - **Before the backfill:** build this first, then use my past logs as its test data.
 
 #### 4. Pre-workout brief
 
 ([scope](#v2-scope))
 
-- **`start_workout(plan_slug, session_key, scheduled_for)`:** creates a workout
-  stamped with the current plan version, refusing a session that is not in it.
 - **Brief:** the session's exercises with last time's sets (from the last log
   view). No automatic targets yet.
 - Open: match on the exercise only, or also on `load_type`? Fall back to an
