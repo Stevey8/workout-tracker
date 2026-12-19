@@ -20,7 +20,7 @@ tests/                   its tests, no network
 evals/                   how well it reads real notes (the notes are ignored by Git)
 conventions.example.json how one user writes their logs
 docs/schemas/            JSON Schema of a plan version body
-docs/TODO.md             left out of v1
+docs/TODO.md             next steps and later ideas
 ```
 
 ## Architecture
@@ -107,21 +107,23 @@ written in exactly these three values, so a new one would need new code anyway.
 
 ### Log formats
 
-A log format says what a set of an exercise records. Each metric (`reps`, `duration`,
-`distance`, `load`) is `required`, `optional` or `none`:
+A log format says what a set of an exercise records. Two rules:
 
-| Format | reps | duration | distance | load |
-| --- | --- | --- | --- | --- |
-| `weight_reps` | required | none | none | required |
-| `bodyweight_reps` | required | none | none | optional |
-| `carry` | none | optional | optional | required |
-| `hold` | none | required | none | optional |
-| `cardio` | none | optional | optional | none |
-| `routine` | required | none | none | optional |
+1. A set has at least one of the format's `measures`, and no others.
+2. `load` is `required`, `optional` or `none`. Required means the equipment
+   (`load_type`) is named. The weight may always be unknown.
 
-These six rows are reference data in the migrations. A new format over these
-metrics is a new row, with no code change. Every set also needs at least one of
-reps, duration or distance, which covers carries and cardio.
+| Format | measures | load |
+| --- | --- | --- |
+| `weight_reps` | reps | required |
+| `bodyweight_reps` | reps | optional |
+| `carry` | duration, distance | required |
+| `hold` | duration | optional |
+| `cardio` | duration, distance | none |
+| `routine` | reps | optional |
+
+These rows are reference data in the migrations. A new format is a new row, with
+no code change.
 
 A `routine` is a fixed sequence logged as one thing: its reps are rounds, and its
 parts are in the exercise's `description`.
@@ -200,8 +202,7 @@ Sets store one load as two columns:
 
 Both null means no external load. A `load_type` without `load_lb` means the set was
 loaded and the weight is not known: the agent asks for it once, then saves it blank.
-To insist on a weight for one load type, set its `load_lb_optional` to false in
-`ref_load_types`. Pounds only. Anything extra, such as a plate hung from the elbow,
+Pounds only. Anything extra, such as a plate hung from the elbow,
 goes in `notes`.
 
 | Example | `load_lb` | `load_type` |
@@ -214,10 +215,8 @@ goes in `notes`.
 
 ### Validation
 
-A trigger checks each set against its exercise's log format: `required`
-metrics must be present, `none` metrics must be absent. A set counts as loaded
-when it has a `load_type`. The trigger has no rules for any particular exercise
-or format, so adding a format needs no change to it.
+A trigger checks each set against its exercise's log format and laterality. It
+names no exercise or format, so adding one needs no change to it.
 
 ### Flow
 
@@ -270,8 +269,7 @@ curl "$SUPABASE_URL/rest/v1/set_log?exercise_slug=eq.back_squat&order=performed_
   -H "apikey: $SUPABASE_ANON_KEY" -H "Authorization: Bearer $USER_ACCESS_TOKEN"
 ```
 
-The pre-workout brief (targets and the last log of each exercise) is planned for
-v2, see `docs/TODO.md`.
+A pre-workout brief with targets is planned, see `docs/TODO.md`.
 
 ## Agent
 

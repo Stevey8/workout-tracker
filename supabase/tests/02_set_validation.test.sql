@@ -23,9 +23,6 @@ values
 
 insert into workouts (notes) values ('set validation');
 
--- Every load type may leave load_lb empty; a type can be switched to insist on it.
-update ref_load_types set load_lb_optional = false where id = 'weighted_vest_or_belt';
-
 -- error: null when the set must be accepted, else a LIKE pattern of the error.
 create temp table cases (
     label text, exercise text, reps int, duration_s numeric, distance_m numeric,
@@ -39,13 +36,13 @@ insert into cases values
     ('weight_reps: band pull-apart, 15 lb band', 'band_pull_apart', 15, null, null, 15, 'band', null, null),
     ('weight_reps: back squat, weight not known', 'back_squat', 5, null, null, null, 'barbell', null, null),
     ('weight_reps: back squat without load', 'back_squat', 5, null, null, null, null, null, '%load is required%'),
-    ('weight_reps: back squat without reps', 'back_squat', null, 30, null, 165, 'barbell', null, '%reps is required%'),
+    ('weight_reps: back squat without reps', 'back_squat', null, 30, null, 165, 'barbell', null, '%duration_s is not recorded%'),
     ('weight_reps: back squat with duration', 'back_squat', 5, 30, null, 165, 'barbell', null, '%duration_s is not recorded%'),
     -- bodyweight_reps: reps required, load optional
     ('bodyweight_reps: push-up, bodyweight', 'push_up', 20, null, null, null, null, null, null),
     ('bodyweight_reps: dip with 25 lb belt', 'dip', 10, null, null, 25, 'weighted_vest_or_belt', null, null),
     ('bodyweight_reps: assisted pull-up, 40 lb machine assist', 'assisted_pull_up', 8, null, null, -40, 'machine', null, null),
-    ('bodyweight_reps: push-up without reps', 'push_up', null, 30, null, null, null, null, '%reps is required%'),
+    ('bodyweight_reps: push-up without reps', 'push_up', null, 30, null, null, null, null, '%duration_s is not recorded%'),
     ('bodyweight_reps: push-up with distance', 'push_up', 10, null, 5, null, null, null, '%distance_m is not recorded%'),
     -- carry: load required, duration and distance optional, at least one measure
     ('carry: farmer''s walk 140 dumbbell pair, 40 s', 'farmers_walk', null, 40, null, 140, 'dumbbell_pair', null, null),
@@ -57,18 +54,20 @@ insert into cases values
     -- hold: duration required, load optional
     ('hold: plank 60 s', 'plank', null, 60, null, null, null, null, null),
     ('hold: plank 60 s with 25 lb vest', 'plank', null, 60, null, 25, 'weighted_vest_or_belt', null, null),
-    ('hold: plank without duration', 'plank', null, null, 10, null, null, null, '%duration_s is required%'),
+    ('hold: plank without duration', 'plank', null, null, 10, null, null, null, '%distance_m is not recorded%'),
     ('hold: plank with reps', 'plank', 10, 60, null, null, null, null, '%reps is not recorded%'),
     -- cardio: duration and distance optional, no load
     ('cardio: run 5000 m', 'run', null, null, 5000, null, null, null, null),
     ('cardio: run 20 min', 'run', null, 1200, null, null, null, null, null),
     ('cardio: run with a weighted vest', 'run', null, null, 5000, 20, 'weighted_vest_or_belt', null, '%load is not recorded%'),
     ('cardio: run with reps', 'run', 10, null, 5000, null, null, null, '%reps is not recorded%'),
+    ('hold: plank with no measure', 'plank', null, null, null, null, null, null, '%sets_has_measure%'),
+    ('weight_reps: back squat with no measure', 'back_squat', null, null, null, 165, 'barbell', null, '%sets_has_measure%'),
     ('cardio: run with no measure', 'run', null, null, null, null, null, null, '%sets_has_measure%'),
     -- load convention, for every format
     ('load: zero load', 'back_squat', 5, null, null, 0, 'barbell', null, '%sets_load_lb_not_zero%'),
     ('load: load without load_type', 'push_up', 10, null, null, 25, null, null, '%sets_load_lb_needs_type%'),
-    ('load: load_type without load', 'push_up', 10, null, null, null, 'weighted_vest_or_belt', null, '%load_lb is required for load type weighted_vest_or_belt%');
+    ('load: a vest of unknown weight', 'push_up', 10, null, null, null, 'weighted_vest_or_belt', null, null);
 
 select case
     when c.error is null then lives_ok(c.statement, c.label)
@@ -98,7 +97,7 @@ select throws_like(
     'updates are checked against the log format'
 );
 
--- Whether a load type may leave load_lb empty is data, not code.
+-- Rules come from the rows of the lookup lists, not from names in code.
 select lives_ok(
     $$update ref_load_types set id = 'resistance_band' where id = 'band'$$,
     'renaming band keeps its sets valid'
@@ -107,11 +106,16 @@ select is(
     (select count(*)::int from sets where load_type = 'resistance_band' and load_lb is null), 1,
     'sets follow the renamed load type'
 );
-update ref_load_types set load_lb_optional = true where id = 'weighted_vest_or_belt';
+insert into ref_log_formats (id, name, measures, load) values ('erg', 'Erg', '{distance_m,reps}', 'none');
+insert into exercises (slug, name, log_format, laterality) values ('ski_erg', 'Ski erg', 'erg', 'bilateral');
 select lives_ok(
-    $$insert into sets (workout_id, exercise_id, set_number, reps, load_type)
-      select max(w.id), (select id from exercises where slug = 'back_squat'), 99, 12, 'weighted_vest_or_belt' from workouts as w$$,
-    'a load type marked load_lb_optional may leave load_lb empty'
+    $$insert into sets (workout_id, exercise_id, set_number, reps, distance_m)
+      select max(w.id), (select id from exercises where slug = 'ski_erg'), 1, 30, 500 from workouts as w$$,
+    'a new format needs no code'
+);
+select throws_ok(
+    $$insert into ref_log_formats (id, name, measures, load) values ('bad', 'Bad', '{weight}', 'none')$$,
+    '23514', null, 'a format can only record measures that exist'
 );
 
 select * from finish();

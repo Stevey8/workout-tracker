@@ -1,155 +1,83 @@
 # TODO
 
-## V2: a logging system Claude can read
+## Now: finish V2
 
-The database is the source of truth for training history. After each workout,
-Claude (or I) can see what I did last week and work out progression or changes
-from there. No frontend in V2.
+**V2 is done when** I can log a workout from plain notes and ask "what did I do last
+leg day, and what should I do this week?"
 
-**Done when:** Claude can answer "what did I do last leg day, and what should I do
-this week?" from the database alone, and a workout gets logged without writing
-SQL by hand.
+### 1. Review
 
-### V2 scope
+- [ ] Read the Python agent: `parse.py`, `convert.py`, `agent.py`
+- [ ] Check the library, plan and logs of Dec 11 to 14 (`docs/DATA_REVIEW.md`, local only)
 
-1. [Agent access](#1-agent-access): Claude can reach the database safely.
-2. [Query views](#2-query-views): last time per exercise, week over week, progress.
-3. [Logging path](#3-logging-path) (side quest): log a workout in one call, from
-   shorthand.
-4. [Pre-workout brief](#4-pre-workout-brief) (side quest): today's session next
-   to last time's sets.
-5. [ML and deep learning](#5-ml-and-deep-learning): the preferred path once the
-   data is ready.
+### 2. Run the agent for real
 
-Out of scope: frontend, public sign-ups, integrations (see Future Work).
+- [ ] Fill in `.env` and sign in to Claude
+- [ ] Run `evals/run.py` on the saved workouts, fix what it misreads
+- [ ] Try `workout chat`
 
-### V2 details
+### 3. Log Dec 15 to 17 (Tue to Thu)
 
-#### 1. Agent access
+- [ ] Use the agent, not SQL
+- [ ] Save each day as an eval case
+- [ ] Add the usual equipment of new exercises to `conventions.json`
 
-([scope](#v2-scope))
+### 4. Close out
 
-- How Claude connects is still open: signed in as me through Supabase Auth (RLS
-  applies as is), a dedicated read-only role, or an MCP server.
-- Start read-only. Writes, when added, go through functions such as
-  `log_workout` (item 3), never direct table access.
-- Never give the agent the service role key.
+- [ ] Stamp the plan version of the workout's date, not the latest one
+- [ ] Then enter the updated plyo plan: first real test of versions
+- [ ] Fill in exercise relations
+- [ ] Add a progress view: top weight, reps and volume per exercise
+- [ ] CI: run the SQL and Python tests on every push
+- [ ] Decide how to back up the hosted database
+- [ ] Update the resume notes
 
-#### 2. Query views
+### Done
 
-([scope](#v2-scope))
-
-- **Last log:** for each exercise, the sets of the latest workout that logged it.
-- **Week over week:** a session's sets this week next to the previous time.
-- **Progress:** top load, volume and reps over time per exercise.
-- A workout's day is `performed_at`, else `created_at`.
-  `performed_at` becomes a date in UTC on Supabase, so a late-evening workout
-  can land on the next day.
-- New migration, `security_invoker` views, with pgTAP tests.
-
-#### 3. Logging path
-
-([scope](#v2-scope))
-
-- **`log_workout`:** done. Standard values in, all or nothing.
-- **Parser and chat agent:** a first version, in `src/workout_agent/`.
-- **Conventions per user:** a local file for now (`conventions.json`). Move it to a
-  table, one row per user, before anyone else uses the agent.
-- **Goals:** "progress to 60x7" is free text in the workout notes for now.
-- **Before the backfill:** build this first, then use my past logs as its test data.
-
-#### 4. Pre-workout brief
-
-([scope](#v2-scope))
-
-- **Brief:** the session's exercises with last time's sets (from the last log
-  view). No automatic targets yet.
-- Open: match on the exercise only, or also on `load_type`? Fall back to an
-  alternative when an exercise was never logged?
-- Later: stored `brief_items` with targets and a `prescription_source`, so
-  targets can be compared with what was done, once progression rules are
-  written down.
-
-#### 5. ML and deep learning
-
-([scope](#v2-scope))
-
-- Once the data is ready, ML and deep learning are a preferred path (my role is
-  in data science). Ideas so far are under Exercises below.
+- [x] Plans, versions and readable plan views
+- [x] `log_workout`: one call, all or nothing
+- [x] Sides, routines, unknown weights
+- [x] First Python agent: log and chat
 
 ---
 
-# Deferred from v1
+## Later: V3 and beyond
 
-## Metrics and loads
+### Training
 
-- **RPE:** `rpe` on `sets`, and a target RPE in the v2 brief.
-- **Secondary load:** for now free text in `notes`, such as the plate of a waiter
-  walk. If it needs tracking, add `secondary_load_lb` and `secondary_load_type`
-  columns and a secondary rule in `ref_log_formats`.
-- **New metrics and log formats:** such as plyo jump height or throw velocity. Each
-  new metric is a nullable column on `sets`, a mode column on `ref_log_formats`,
-  one check in `check_set_against_log_format()` and new test cases.
-- **Cardio intensity:** heart rate, pace, power, incline, resistance level.
+- Goals as data ("progress to 60x7"), not free text
+- Pre-workout brief: last sets next to targets
+- Progression rules, then planned against done
+- RPE
+- Swaps that only apply to one plan
 
-## Exercises
+### Agent
 
-- **Exercise fields:** primary and secondary muscle groups, default `load_type`.
-- **Variations:** add `variation` to `relation_type`.
-- **Symmetric alternatives:** if one-way alternative rows get tedious, store each
-  pair once (`from_exercise_id < to_exercise_id`) and add an
-  `exercise_alternatives` view that reads both directions.
-- **ML:** exercise clustering and cosine similarity for alternatives and
-  recommendations. Write suggestions into `exercise_relations` with source and
-  score columns. Embeddings (`pgvector`) belong here, to suggest alternatives,
-  progressions and modifications.
-- **Nicknames:** a table of names such as "rdl" for an exercise, when
-  `suggest_exercises()` (spelling only) keeps missing the same ones.
-- **Log format changes:** changing an exercise's log format or laterality does not
-  recheck its existing sets.
+- Conventions and nicknames in the database, per user
+- Learn habits from past logs, and ask before saving them
+- Compare cheaper models on the evals
 
-## Plans
+### ML
 
-- **Plans for past workouts:** backfilled workouts have no plan version. If one is
-  ever needed, infer it in a query from the logs, never write it as a real version.
-- **Plan-specific swaps:** alternatives valid in one phase only, as a plan body
-  field, if global alternatives are not enough.
+- Exercise embeddings: suggest alternatives, progressions, modifications
+- Exercise clustering, progress forecasts
 
-## Input and integrations
+### Data
 
-- **Apple Health / Apple Watch import** into `workouts` (`source` apple_health,
-  `external_id` for dedupe), with one cardio set.
-- **Notion sync.**
+- Muscle groups per exercise
+- Second load on a set, such as a hanging plate
+- New measures: jump height, throw speed, heart rate, pace
+- Recheck old sets when an exercise's format or side changes
 
-## Tooling
+### App and integrations
 
-- **CI:** run `supabase test db` in GitHub Actions (for example with
-  `supabase/setup-cli`). There is no CI workflow at the moment.
+- Streamlit app, with sign-in
+- Apple Health import, Notion sync
 
+### Other users
 
----
-# Future Work (Do Later)
-
-## Database
-
-### for users
-- add a profile table for each user (`public.profiles`) with one row per user keyed by their auth id
-  - include content like 
-    - preference (lb vs kg) *NOTE: for plate conversion, keep a conversion table like 20kg <-> 45lbs,
-    instead of direct conversion, since no one would have an exact 20.4117kg plate 
-- shared exercise catalog, if users should start from a pre-compiled library:
-  allow `owner_id` null for catalog exercises every user can read, and add
-  `based_on_exercise_id` for a user's copy of one (also the start of handling
-  duplicates)
-- roles: an in-app admin role (a `role` column or a custom claim), only if an
-  app needs one; the project owner already has full access through Supabase
-
-### for security
-- `private` schema: move internal functions (`check_metric`, `owner_id_for`) into
-  a schema the API does not expose, instead of revoking their execute grants
-
-## App
-
-- frontend: Streamlit first, with sign-in through Supabase Auth
-- before taking sign-ups: turn them on with email confirmation, rate limits and
-  a privacy note (keep them off on the hosted project until then)
+- Profiles with lb or kg (plates by lookup: 20 kg is 45 lb)
+- Shared starter library
+- Admin role, only if an app needs one
+- Private schema for internal functions
+- Before sign-ups: email confirmation, rate limits, privacy note
