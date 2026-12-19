@@ -106,12 +106,17 @@ Out of scope: frontend, public sign-ups, integrations (see Future Work).
   `exercise_alternatives` view that reads both directions.
 - **ML:** exercise clustering and cosine similarity for alternatives and
   recommendations. Write suggestions into `exercise_relations` with source and
-  score columns.
+  score columns. Embeddings (`pgvector`) belong here, to suggest alternatives,
+  progressions and modifications.
+- **Nicknames:** a table of names such as "rdl" for an exercise, when
+  `suggest_exercises()` (spelling only) keeps missing the same ones.
 - **Log format changes:** changing an exercise's log format does not recheck
   its existing sets.
 
 ## Plans
 
+- **Plans for past workouts:** backfilled workouts have no plan version. If one is
+  ever needed, infer it in a query from the logs, never write it as a real version.
 - **Plan-specific swaps:** alternatives valid in one phase only, as a plan body
   field, if global alternatives are not enough.
 

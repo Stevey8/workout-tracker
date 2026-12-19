@@ -9,10 +9,10 @@ with full access as the project owner.
 ## Layout
 
 ```
-supabase/migrations/     the schema, one initial migration
+supabase/migrations/     the schema, as versioned migrations
 supabase/tests/          pgTAP tests
 supabase/examples/       example user, library, plan and workout files to load and copy
-supabase/scripts/        load.sh, plus my own library and plan files (ignored by Git)
+supabase/scripts/        my own library, plan and workout files (ignored by Git)
 supabase/config.jsonc    local Supabase settings
 docs/schemas/            JSON Schema of a plan version body
 docs/TODO.md             left out of v1
@@ -197,7 +197,14 @@ or format, so adding a format needs no change to it.
 
 As a signed-in user, `owner_id` fills itself in. See
 [supabase/examples/workouts/example.sql](supabase/examples/workouts/example.sql)
-for a whole workout, written the way a backfill would.
+for a whole workout.
+
+Past workouts with no plan go in through a copy of
+[supabase/examples/workouts/backfill.sql](supabase/examples/workouts/backfill.sql),
+one file per week, safe to edit and rerun. An exercise missing from the library
+stops the run and is reported with the closest ones, from
+`suggest_exercises(typed)`. That compares spelling (`pg_trgm`), not meaning, so it
+suggests and never switches.
 
 ### Querying
 
@@ -249,11 +256,12 @@ email, through `owner_id_for('you@example.com')`. Copy the files in
 `supabase/examples/` to `supabase/scripts/` to start your own.
 
 ```sh
-supabase/scripts/load.sh --remote   # every library file, then every plan file
+npx supabase db query --remote -f supabase/scripts/library/<file>.sql
+npx supabase db query --remote -f supabase/scripts/plans/<plan>.sql
 ```
 
-Leave out `--remote` to load the local database. The script stops at the first
-file that fails, so a plan never runs against a library that did not load.
+Leave out `--remote` to load the local database. Load the library files first: a
+plan that names an exercise missing from the library fails.
 
 ## Local setup
 

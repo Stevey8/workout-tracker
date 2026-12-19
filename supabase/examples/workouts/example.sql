@@ -1,7 +1,8 @@
--- One logged workout, example: the pattern for logging and backfilling.
+-- One logged workout, example: the pattern for logging a workout of a plan.
+-- For past workouts with no plan, see backfill.sql.
 --
 -- A workout is identified by its external_id, unique per user: rerunning this file
--- finds the workout and changes nothing. Backfill from another source the same
+-- finds the workout and changes nothing. Import from another source the same
 -- way, with that source's id as external_id. The workout is stamped with the
 -- current version of the plan, and each set follows the load convention.
 --
@@ -38,7 +39,8 @@ begin
         ('split_squat', 2, 8, null, null, 50, 'dumbbell_pair', 'right'),
         ('farmers_walk', 1, null, 40, 30, 140, 'dumbbell_pair', null)
     ) as v (exercise, set_number, reps, duration_s, distance_m, load_lb, load_type, notes)
-    inner join public.exercises as e on e.owner_id = owner and e.slug = v.exercise;
+    -- A left join, so an exercise missing from the library fails instead of losing its sets.
+    left join public.exercises as e on e.owner_id = owner and e.slug = v.exercise;
 
     raise notice 'logged workout % (id %)', workout_external_id, workout_id;
 end;
