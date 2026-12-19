@@ -1,7 +1,7 @@
 -- Tables, reference data, row level security and access.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(14);
+select plan(16);
 
 -- Rows belong to a user. The test runs as the database owner, signed in as this user.
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000a', 'test@example.com');
@@ -66,6 +66,17 @@ select throws_ok(
     $$insert into exercises (slug, name, log_format, laterality)
       values ('Bad Slug', 'Bad', 'hold', 'bilateral')$$,
     '23514', null, 'exercise slugs are lowercase'
+);
+
+select throws_ok(
+    $$insert into exercises (slug, name, log_format, laterality)
+      values ('bad-slug', 'Bad', 'hold', 'bilateral')$$,
+    '23514', null, 'exercise slugs use _, not -'
+);
+
+select throws_ok(
+    $$insert into plans (slug, name) values ('bad-slug', 'Bad')$$,
+    '23514', null, 'plan slugs use _, not -'
 );
 
 select throws_ok(
