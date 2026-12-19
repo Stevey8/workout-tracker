@@ -27,6 +27,7 @@ class Entry(BaseModel):
     duration_s: float | None
     distance_m: float | None
     weight: float | None = Field(description="The number as written, with no conversion. Negative for assistance")
+    weight_unknown: bool = Field(description="True only if the notes say the weight was forgotten or not recorded")
     equipment: str | None = Field(description="A load type, only if the notes say what was used, else null")
     weight_is: Written | None = Field(
         description="Only if the notes say so: per_side (per hand, or plates on each side) or total. Else null"
@@ -50,6 +51,10 @@ SYSTEM = """You read workout notes into fields. People write them in shorthand, 
 - "60x6" is weight x reps. "3x60x6" or "60x6x3" includes sets: use judgment, and put it in `unclear` if it can be read two ways.
 - Sets that differ become separate entries, in order: "60x6, 60x6, 60x5" is an entry of 2 sets and one of 1 set. If the two sides differ, use separate entries with `side`.
 - Match each exercise to the library by meaning, including abbreviations and the user's nicknames. Use the session and the rest of the notes to choose between similar ones. If nothing in the library is the same exercise, use null: a similar exercise is not the same one.
+- Notes can speak for several exercises at once ("core day, 8 reps of everything, 16 if it alternates"). Write one entry for each exercise of that session in `sessions`, and use each one's laterality and log format from the library to tell which part applies. An exercise the notes treat on its own ("plank 1 min") follows that instead.
+- An exercise with log format `routine` is a fixed sequence, described in the library. Its name alone is enough: leave reps null unless the notes say how many rounds. If the notes spell out its usual parts, that is still one entry. If a part was done differently, say so in the note.
+- An approximate weight ("about 10") is that weight, with "about 10 lb" in the note. Never make up a weight.
+- In a carry or a run, "30m" is meters unless the context says minutes. In a hold, "1min" is 60 seconds.
 - A goal for next time ("progress to 60x7") is a note, not a set.
 - If the notes correct themselves, use the correction.
 - Ask in `unclear` only when the answer would change what is saved. Do not ask about missing dates, sessions or equipment: later code does."""

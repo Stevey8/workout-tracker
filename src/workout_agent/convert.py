@@ -15,7 +15,7 @@ NEEDS = {
     "hold": (("duration_s",), "How long did you hold {}?"),
     "carry": (("duration_s", "distance_m"), "How far or how long was {}?"),
     "cardio": (("duration_s", "distance_m"), "How far or how long was {}?"),
-}
+}  # a routine needs nothing: naming it means one round
 
 
 def total_lb(weight: float, load_type: str, conventions: Conventions, weight_is: str | None = None) -> float:
@@ -74,7 +74,9 @@ def to_workout(
         measures, ask = NEEDS.get(exercise["log_format"], ((), ""))
         if measures and all(getattr(entry, m) is None for m in measures):
             questions.append(ask.format(slug))
-        sets = entry.sets or conventions.default_sets
+        routine = exercise["log_format"] == "routine"
+        reps = entry.reps or (1 if routine else None)
+        sets = entry.sets or (1 if routine else conventions.default_sets)
         if sets is None:
             questions.append(f"How many sets of {slug}?")
             continue
@@ -87,7 +89,7 @@ def to_workout(
         for i in range(1, sets + 1):
             for side in sides:
                 row = {
-                    "exercise": slug, "set": first[side] + i, "side": side, "reps": entry.reps,
+                    "exercise": slug, "set": first[side] + i, "side": side, "reps": reps,
                     "duration_s": entry.duration_s, "distance_m": entry.distance_m, **load,
                 }
                 rows.append({k: v for k, v in row.items() if v is not None})
@@ -101,10 +103,12 @@ def _load(entry: Entry, exercise: dict, load_types: list[str], conventions: Conv
     slug = exercise["slug"]
     load_type = entry.equipment or conventions.equipment.get(slug)
     if entry.weight is None:
-        if load_type == "band":  # resistance unknown
-            return {"load_type": "band"}, None
+        if entry.weight_unknown or load_type == "band":  # saved as loaded, weight blank
+            if load_type in load_types:
+                return {"load_type": load_type}, None
+            return {}, f"What equipment did you use for {slug}?"
         if exercise["log_format"] in ("weight_reps", "carry"):
-            return {}, f"What weight did you use for {slug}?"
+            return {}, f"What weight did you use for {slug}? (It is fine if you do not remember.)"
         return {}, None
     if load_type not in load_types:
         return {}, f"What equipment did you use for {slug} ({entry.weight:g})?"
@@ -126,7 +130,7 @@ def describe(workout: dict) -> str:
         what = [f"{v:g} {unit}" for v, unit in ((reps, "reps"), (seconds, "s"), (meters, "m")) if v is not None]
         sides = {side for group in sets.values() for side in group}
         each = " each side" if {"left", "right"} <= sides else "".join(f" {s} only" for s in sides if s)
-        weight = f" @ {load:g} lb total" if load is not None else ""
+        weight = f" @ {load:g} lb total" if load is not None else " @ weight not recorded" if load_type else ""
         lines.append(f"  {slug:<32} {len(sets)} x {', '.join(what)}{each}{weight}{f' ({load_type})' if load_type else ''}")
     if workout.get("notes"):
         lines.append(f"  notes: {workout['notes']}")

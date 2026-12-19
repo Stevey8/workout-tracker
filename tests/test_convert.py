@@ -13,6 +13,7 @@ LIBRARY = [
     {"slug": "split_squat", "log_format": "weight_reps", "laterality": "per_side"},
     {"slug": "pull_up", "log_format": "bodyweight_reps", "laterality": "bilateral"},
     {"slug": "side_plank", "log_format": "hold", "laterality": "per_side"},
+    {"slug": "wrist_routine", "log_format": "routine", "laterality": "per_side"},
 ]
 MINE = Conventions(
     default_sets=3,
@@ -23,7 +24,7 @@ MINE = Conventions(
 
 
 def entry(exercise, **fields) -> Entry:
-    return Entry(**{**dict.fromkeys(Entry.model_fields), "written_name": exercise or "??", "exercise": exercise, **fields})
+    return Entry(**{**dict.fromkeys(Entry.model_fields), "written_name": exercise or "??", "exercise": exercise, "weight_unknown": False, **fields})
 
 
 def convert(*entries, conventions=MINE, **fields):
@@ -58,6 +59,12 @@ def test_per_side_is_one_row_per_side():
         "exercise": "split_squat", "set": 1, "side": "left", "reps": 6, "load_lb": 60, "load_type": "dumbbell_pair"}
 
 
+def test_naming_a_routine_is_enough():
+    workout, questions = convert(entry("wrist_routine"))
+    assert not questions
+    assert workout["sets"] == [{"exercise": "wrist_routine", "set": 1, "side": s, "reps": 1} for s in ("left", "right")]
+
+
 def test_sides_that_differ_share_set_numbers():
     workout, _ = convert(
         entry("split_squat", weight=30, reps=8, sets=2),
@@ -69,6 +76,13 @@ def test_sides_that_differ_share_set_numbers():
 def test_set_numbers_go_on_when_sets_differ():
     workout, _ = convert(entry("back_squat", weight=60, reps=6, sets=2), entry("back_squat", weight=60, reps=5, sets=1))
     assert [(s["set"], s["reps"]) for s in workout["sets"]] == [(1, 6), (2, 6), (3, 5)]
+
+
+def test_a_forgotten_weight_is_saved_as_blank():
+    workout, questions = convert(entry("back_squat", reps=5, weight_unknown=True))
+    assert not questions
+    assert workout["sets"][0] == {"exercise": "back_squat", "set": 1, "reps": 5, "load_type": "barbell"}
+    assert "weight not recorded (barbell)" in describe(workout)
 
 
 def test_bodyweight_and_holds_need_no_load():
@@ -104,6 +118,7 @@ def test_notes_keep_their_exercise():
     (lambda: convert(), "no sets"),
     (lambda: convert(entry(None, reps=8)), "not in your library"),
     (lambda: convert(entry("back_squat", reps=8)), "What weight"),
+    (lambda: convert(entry("split_squat", reps=8, weight_unknown=True), conventions=Conventions(default_sets=3)), "What equipment"),
     (lambda: convert(entry("pull_up", reps=8, weight=25)), "What equipment"),
     (lambda: convert(entry("pull_up")), "How many reps"),
     (lambda: convert(entry("side_plank")), "How long"),

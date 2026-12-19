@@ -23,6 +23,9 @@ values
 
 insert into workouts (notes) values ('set validation');
 
+-- Every load type may leave load_lb empty; a type can be switched to insist on it.
+update ref_load_types set load_lb_optional = false where id = 'weighted_vest_or_belt';
+
 -- error: null when the set must be accepted, else a LIKE pattern of the error.
 create temp table cases (
     label text, exercise text, reps int, duration_s numeric, distance_m numeric,
@@ -34,6 +37,7 @@ insert into cases values
     ('weight_reps: bulgarian split squat 60 dumbbell pair', 'bulgarian_split_squat', 8, null, null, 60, 'dumbbell_pair', null, null),
     ('weight_reps: band pull-apart, resistance unknown', 'band_pull_apart', 15, null, null, null, 'band', null, null),
     ('weight_reps: band pull-apart, 15 lb band', 'band_pull_apart', 15, null, null, 15, 'band', null, null),
+    ('weight_reps: back squat, weight not known', 'back_squat', 5, null, null, null, 'barbell', null, null),
     ('weight_reps: back squat without load', 'back_squat', 5, null, null, null, null, null, '%load is required%'),
     ('weight_reps: back squat without reps', 'back_squat', null, 30, null, 165, 'barbell', null, '%reps is required%'),
     ('weight_reps: back squat with duration', 'back_squat', 5, 30, null, 165, 'barbell', null, '%duration_s is not recorded%'),
@@ -103,10 +107,10 @@ select is(
     (select count(*)::int from sets where load_type = 'resistance_band' and load_lb is null), 1,
     'sets follow the renamed load type'
 );
-update ref_load_types set load_lb_optional = true where id = 'cable';
+update ref_load_types set load_lb_optional = true where id = 'weighted_vest_or_belt';
 select lives_ok(
     $$insert into sets (workout_id, exercise_id, set_number, reps, load_type)
-      select max(w.id), (select id from exercises where slug = 'back_squat'), 99, 12, 'cable' from workouts as w$$,
+      select max(w.id), (select id from exercises where slug = 'back_squat'), 99, 12, 'weighted_vest_or_belt' from workouts as w$$,
     'a load type marked load_lb_optional may leave load_lb empty'
 );
 

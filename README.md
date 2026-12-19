@@ -91,7 +91,7 @@ with a description:
 
 | Table | Values of | Rows |
 | --- | --- | --- |
-| `ref_load_types` | `sets.load_type` | `barbell`, `dumbbell_pair`, `machine`, `band`, … (12) |
+| `ref_load_types` | `sets.load_type` | `barbell`, `dumbbell_pair`, `machine`, `band`, … (13) |
 | `ref_laterality_types` | `exercises.laterality` | `bilateral`, `per_side`, `alternate_side` |
 | `ref_relation_types` | `exercise_relations.relation_type` | `progression`, `modification`, `alternative` |
 | `ref_workout_sources` | `workouts.source` | `manual`, `apple_health` |
@@ -117,10 +117,14 @@ A log format says what a set of an exercise records. Each metric (`reps`, `durat
 | `carry` | none | optional | optional | required |
 | `hold` | none | required | none | optional |
 | `cardio` | none | optional | optional | none |
+| `routine` | required | none | none | optional |
 
-These five rows are reference data in the migrations. A new format over these
+These six rows are reference data in the migrations. A new format over these
 metrics is a new row, with no code change. Every set also needs at least one of
 reps, duration or distance, which covers carries and cardio.
+
+A `routine` is a fixed sequence logged as one thing: its reps are rounds, and its
+parts are in the exercise's `description`.
 
 ### Laterality
 
@@ -194,10 +198,11 @@ Sets store one load as two columns:
 - `load_type`: one of the `ref_load_types` rows, such as `barbell`, `dumbbell_pair`,
   `machine` or `band`.
 
-Both null means no external load. Each needs the other, except for load types
-marked `load_lb_optional`, such as `band` when its resistance is unknown. That
-flag is a column of `ref_load_types`, so no load type is named in code. Pounds only. Anything extra,
-such as a plate hung from the elbow, goes in `notes`.
+Both null means no external load. A `load_type` without `load_lb` means the set was
+loaded and the weight is not known: the agent asks for it once, then saves it blank.
+To insist on a weight for one load type, set its `load_lb_optional` to false in
+`ref_load_types`. Pounds only. Anything extra, such as a plate hung from the elbow,
+goes in `notes`.
 
 | Example | `load_lb` | `load_type` |
 | --- | --- | --- |
@@ -205,7 +210,7 @@ such as a plate hung from the elbow, goes in `notes`.
 | Bulgarian split squat, 30 lb dumbbell per hand | 60 | `dumbbell_pair` |
 | Push-up | null | null |
 | Assisted pull-up, 40 lb machine assist | -40 | `machine` |
-| Band pull-apart, resistance unknown | null | `band` |
+| Pallof press on a cable, weight not recorded | null | `cable` |
 
 ### Validation
 

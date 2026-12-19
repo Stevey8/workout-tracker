@@ -9,7 +9,7 @@
 -- One row per exercise, each ending with a comma, above the last row:
 --   slug        lowercase letters, digits and _ (permanent once sets exist)
 --   name        display name, editable any time
---   log format  weight_reps | bodyweight_reps | carry | hold | cardio
+--   log format  weight_reps | bodyweight_reps | carry | hold | cardio | routine
 --   laterality  bilateral | per_side | alternate_side
 --
 --   npx supabase db query [--remote] -f supabase/examples/library/example.sql

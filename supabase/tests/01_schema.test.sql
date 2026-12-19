@@ -19,21 +19,22 @@ select tables_are(
 select results_eq(
     $$select id, reps_mode::text, duration_mode::text, distance_mode::text, load_mode::text
       from ref_log_formats order by array_position(
-          array['weight_reps', 'bodyweight_reps', 'carry', 'hold', 'cardio'], id)$$,
+          array['weight_reps', 'bodyweight_reps', 'carry', 'hold', 'cardio', 'routine'], id)$$,
     $$values
         ('weight_reps', 'required', 'none', 'none', 'required'),
         ('bodyweight_reps', 'required', 'none', 'none', 'optional'),
         ('carry', 'none', 'optional', 'optional', 'required'),
         ('hold', 'none', 'required', 'none', 'optional'),
-        ('cardio', 'none', 'optional', 'optional', 'none')$$,
-    'the 5 log formats are reference data'
+        ('cardio', 'none', 'optional', 'optional', 'none'),
+        ('routine', 'required', 'none', 'none', 'optional')$$,
+    'the 6 log formats are reference data'
 );
 
 select results_eq(
     $$select (select count(*)::int from ref_load_types), (select count(*)::int from ref_laterality_types),
              (select count(*)::int from ref_relation_types), (select count(*)::int from ref_workout_sources),
-             (select array_agg(id) from ref_load_types where load_lb_optional)$$,
-    $$values (12, 3, 3, 2, array['band'])$$,
+             (select count(*)::int from ref_load_types where load_lb_optional)$$,
+    $$values (13, 3, 3, 2, 13)$$,
     'the lookup lists are reference data'
 );
 

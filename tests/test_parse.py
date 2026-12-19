@@ -14,7 +14,7 @@ from test_agent import FakeDB
 
 ANSWER = {"day": "2026-12-14", "time": None, "session": "leg", "note": None, "unclear": [], "entries": [
     {"written_name": "b squat", "exercise": "b_splitsquat", "sets": None, "reps": 6, "duration_s": None,
-     "distance_m": None, "weight": 30, "equipment": None, "weight_is": None, "side": None, "note": None}]}
+     "distance_m": None, "weight": 30, "weight_unknown": False, "equipment": None, "weight_is": None, "side": None, "note": None}]}
 
 
 def client(text: str, sent: list, stop_reason="end_turn") -> anthropic.Anthropic:

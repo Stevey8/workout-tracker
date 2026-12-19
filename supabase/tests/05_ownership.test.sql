@@ -106,7 +106,7 @@ select results_eq(
     $$values (1, 0, 'Squat A')$$,
     'the views show only their own rows too'
 );
-select is((select count(*)::int from ref_log_formats), 5, 'signed-in users read the lookup lists');
+select is((select count(*)::int from ref_log_formats), 6, 'signed-in users read the lookup lists');
 
 select lives_ok(
     $$insert into exercises (slug, name, log_format, laterality)
