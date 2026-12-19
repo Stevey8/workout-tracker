@@ -18,5 +18,6 @@ dist/
 # personal: my program and notes stay local, out of the public repo
 supabase/scripts/library/*.sql
 supabase/scripts/plans/*.sql
+supabase/scripts/workouts/*.sql
 docs/LEG_DAY.md
 docs/resume.md
