@@ -60,6 +60,7 @@ Out of scope: frontend, public sign-ups, integrations (see Future Work).
   "4 lengths" is a distance if the length is known. Needs per-exercise defaults
   such as bar weight and the implied `load_type`. Claude can do the parsing and
   call `log_workout`.
+- **Before the backfill:** build this first, then use my past logs as its test data.
 
 #### 4. Pre-workout brief
 
@@ -110,8 +111,8 @@ Out of scope: frontend, public sign-ups, integrations (see Future Work).
   progressions and modifications.
 - **Nicknames:** a table of names such as "rdl" for an exercise, when
   `suggest_exercises()` (spelling only) keeps missing the same ones.
-- **Log format changes:** changing an exercise's log format does not recheck
-  its existing sets.
+- **Log format changes:** changing an exercise's log format or laterality does not
+  recheck its existing sets.
 
 ## Plans
 

@@ -28,17 +28,17 @@ begin
         raise exception 'load supabase/examples/plans/example.sql first';
     end if;
 
-    insert into public.sets (owner_id, workout_id, exercise_id, set_number, reps, duration_s, distance_m, load_lb, load_type, notes)
-    select owner, workout_id, e.id, v.set_number, v.reps, v.duration_s, v.distance_m, v.load_lb, v.load_type, v.notes
+    insert into public.sets (owner_id, workout_id, exercise_id, set_number, side, reps, duration_s, distance_m, load_lb, load_type, notes)
+    select owner, workout_id, e.id, v.set_number, v.side, v.reps, v.duration_s, v.distance_m, v.load_lb, v.load_type, v.notes
     from (values
-        -- exercise, set, reps, duration_s, distance_m, load_lb, load_type, notes
-        ('back_squat', 1, 5, null, null, 185, 'barbell', null),
-        ('back_squat', 2, 5, null, null, 185, 'barbell', null),
-        ('romanian_deadlift', 1, 8, null, null, 135, 'barbell', null),
-        ('split_squat', 1, 8, null, null, 50, 'dumbbell_pair', 'left'),
-        ('split_squat', 2, 8, null, null, 50, 'dumbbell_pair', 'right'),
-        ('farmers_walk', 1, null, 40, 30, 140, 'dumbbell_pair', null)
-    ) as v (exercise, set_number, reps, duration_s, distance_m, load_lb, load_type, notes)
+        -- exercise, set, side, reps, duration_s, distance_m, load_lb, load_type, notes
+        ('back_squat', 1, null, 5, null, null, 185, 'barbell', null),
+        ('back_squat', 2, null, 5, null, null, 185, 'barbell', null),
+        ('romanian_deadlift', 1, null, 8, null, null, 135, 'barbell', null),
+        ('split_squat', 1, 'left', 8, null, null, 50, 'dumbbell_pair', null),
+        ('split_squat', 1, 'right', 8, null, null, 50, 'dumbbell_pair', null),
+        ('farmers_walk', 1, null, null, 40, 30, 140, 'dumbbell_pair', null)
+    ) as v (exercise, set_number, side, reps, duration_s, distance_m, load_lb, load_type, notes)
     -- A left join, so an exercise missing from the library fails instead of losing its sets.
     left join public.exercises as e on e.owner_id = owner and e.slug = v.exercise;
 

@@ -75,9 +75,10 @@ from (
         cases.*,
         format(
             'insert into sets (workout_id, exercise_id, set_number, reps, duration_s, '
-            'distance_m, load_lb, load_type, notes) values ('
+            'distance_m, load_lb, load_type, notes, side) values ('
             '(select max(id) from workouts), (select id from exercises where slug = %L), '
-            '%s, %L, %L, %L, %L, %L, %L)',
+            '%s, %L, %L, %L, %L, %L, %L, '
+            '(select ''left'' from exercises where slug = %1$L and laterality = ''per_side''))',
             exercise, row_number() over (), reps, duration_s, distance_m, load_lb, load_type, notes
         ) as statement,
         row_number() over () as n

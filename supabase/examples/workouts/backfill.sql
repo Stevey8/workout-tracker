@@ -13,7 +13,8 @@
 --   start time  null when unknown, saved as noon
 --   load_lb     total load in lb: the bar included, both dumbbells counted
 --   load_type   barbell, dumbbell_pair, cable, ... (ref_load_types), null with no load
---   per_side exercises have one row per side; alternate_side reps count both sides
+--   side        left or right for a per_side exercise, one row each with the same set
+--               number; null for any other. alternate_side reps count both sides
 --
 --   npx supabase db query [--remote] -f supabase/examples/workouts/backfill.sql
 do $$
@@ -28,7 +29,7 @@ begin
         primary key (day, session)
     ) on commit drop;
     create temp table new_sets (
-        day date, session text, exercise text, set_number integer, reps integer,
+        day date, session text, exercise text, set_number integer, side text, reps integer,
         duration_s numeric, distance_m numeric, load_lb numeric, load_type text, notes text
     ) on commit drop;
 
@@ -38,14 +39,14 @@ begin
         ('2026-11-04', 'upper', '18:30', 'felt slow');
 
     insert into new_sets values
-        -- date, session, exercise, set, reps, duration_s, distance_m, load_lb, load_type, notes
-        ('2026-11-02', 'lower', 'back_squat', 1, 5, null, null, 165, 'barbell', null),
-        ('2026-11-02', 'lower', 'back_squat', 2, 5, null, null, 165, 'barbell', null),
-        ('2026-11-02', 'lower', 'split_squat', 1, 8, null, null, 60, 'dumbbell_pair', 'left'),
-        ('2026-11-02', 'lower', 'split_squat', 2, 8, null, null, 60, 'dumbbell_pair', 'right'),
-        ('2026-11-04', 'upper', 'pull_up', 1, 8, null, null, null, null, null),
-        ('2026-11-04', 'upper', 'side_plank', 1, null, 30, null, null, null, 'left'),
-        ('2026-11-04', 'upper', 'side_plank', 2, null, 30, null, null, null, 'right');
+        -- date, session, exercise, set, side, reps, duration_s, distance_m, load_lb, load_type, notes
+        ('2026-11-02', 'lower', 'back_squat', 1, null, 5, null, null, 165, 'barbell', null),
+        ('2026-11-02', 'lower', 'back_squat', 2, null, 5, null, null, 165, 'barbell', null),
+        ('2026-11-02', 'lower', 'split_squat', 1, 'left', 8, null, null, 60, 'dumbbell_pair', null),
+        ('2026-11-02', 'lower', 'split_squat', 1, 'right', 8, null, null, 60, 'dumbbell_pair', null),
+        ('2026-11-04', 'upper', 'pull_up', 1, null, 8, null, null, null, null, null),
+        ('2026-11-04', 'upper', 'side_plank', 1, 'left', null, 30, null, null, null, null),
+        ('2026-11-04', 'upper', 'side_plank', 1, 'right', null, 30, null, null, null, null);
 
     -- Nothing below changes from week to week.
 
@@ -84,8 +85,8 @@ begin
     where old.workout_id = w.id and w.owner_id = owner
         and w.external_id = format('backfill-%s-%s', n.day, n.session);
 
-    insert into public.sets (owner_id, workout_id, exercise_id, set_number, reps, duration_s, distance_m, load_lb, load_type, notes)
-    select owner, w.id, e.id, n.set_number, n.reps, n.duration_s, n.distance_m, n.load_lb, n.load_type, n.notes
+    insert into public.sets (owner_id, workout_id, exercise_id, set_number, side, reps, duration_s, distance_m, load_lb, load_type, notes)
+    select owner, w.id, e.id, n.set_number, n.side, n.reps, n.duration_s, n.distance_m, n.load_lb, n.load_type, n.notes
     from new_sets as n
     inner join public.workouts as w on w.owner_id = owner
         and w.external_id = format('backfill-%s-%s', n.day, n.session)

@@ -33,7 +33,7 @@ exercise library  ->  plan        ->  workout  ->  post-workout log
 | Library | `ref_log_formats`, `exercises`, `exercise_relations` | What exercises exist and what a set of each records. Edited in place. |
 | Plan | `plans`, `plan_versions` | Session templates: which exercises each session can include. No sets, reps or loads. |
 | Workout | `workouts` | One workout, stamped with the plan version it came from. |
-| Log | `sets` | One row per set actually performed. |
+| Log | `sets` | One row per set actually performed, or per side of it for a `per_side` exercise. |
 
 Every table above except `ref_log_formats` belongs to a user; the `ref_` tables
 are shared.
@@ -123,9 +123,12 @@ Each exercise has a `laterality`:
 
 - `bilateral`: both sides work together, as in a squat or bench press.
 - `per_side`: each side is worked on its own. Two target sets mean two per side,
-  logged as four sets.
+  logged as four rows: sets 1 and 2, each with `side` `left` and `right`.
 - `alternate_side`: sides alternate within a set, and reps are the total. Twelve
   reps are six per side.
+
+`sets.side` is required for `per_side` and null for the others. That rule is
+`side_mode` in `ref_laterality_types`, checked by the same trigger as the metrics.
 
 ### Exercise relations
 
@@ -218,9 +221,9 @@ Three views, all under the same RLS as the tables:
 
 ```sql
 -- last 20 sets of one exercise
-select performed_at, set_number, reps, load_lb, load_type
+select performed_at, set_number, side, reps, load_lb, load_type
 from set_log where exercise_slug = 'back_squat'
-order by performed_at desc, set_number limit 20;
+order by performed_at desc, set_number, side limit 20;
 ```
 
 An app or agent acting for a user (logging sets, building a Notion page,
