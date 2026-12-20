@@ -8,7 +8,7 @@ leg day, and what should I do this week?"
 ### 1. Review
 
 - [ ] Read the Python agent: `parse.py`, `convert.py`, `agent.py`
-- [ ] Check the library, plan and logs of Dec 11 to 14 (`docs/DATA_REVIEW.md`, local only)
+- [ ] Check the data in Supabase: `set_log`, `workouts`, `current_plan_sessions`, `exercises`
 
 ### 2. Run the agent for real
 
