@@ -19,12 +19,16 @@ src/workout_agent/       the Python agent: log from notes, ask questions
 tests/                   its tests, no network
 evals/                   how well it reads real notes (the notes are ignored by Git)
 conventions.example.json how one user writes their logs
+docs/glossary.md         what each term means: routine, slot, composite, cycle, ...
 docs/erd.mmd             the schema as a Mermaid ER diagram
 docs/schema-reconciliation.md  how the schema got to routines, starters and session types
 docs/TODO.md             next steps and later ideas
 ```
 
 ## Architecture
+
+New to the terms? Start with [docs/glossary.md](docs/glossary.md). Every table and
+column also has a comment in the database, shown in the Supabase Table Editor.
 
 ```
 exercise library  ->  routine      ->  workout session  ->  sets
