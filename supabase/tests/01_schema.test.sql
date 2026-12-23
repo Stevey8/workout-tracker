@@ -1,7 +1,7 @@
--- Tables, reference data, row level security and access.
+-- Tables, reference and starter data, row level security and access.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(16);
+select plan(19);
 
 -- Rows belong to a user. The test runs as the database owner, signed in as this user.
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000a', 'test@example.com');
@@ -10,29 +10,48 @@ set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-00000000000a"}'
 select tables_are(
     'public',
     array[
-        'ref_load_types', 'ref_laterality_types', 'ref_relation_types', 'ref_workout_sources',
-        'ref_log_formats', 'exercises', 'exercise_relations', 'plans',
-        'plan_versions', 'workouts', 'sets'
+        'ref_load_types', 'ref_laterality_types', 'ref_workout_sources', 'ref_log_formats', 'ref_session_types',
+        'profiles', 'exercises', 'exercise_relationships', 'exercise_notes',
+        'routines', 'routine_versions', 'routine_sessions', 'routine_exercises', 'slot_assignments',
+        'programs', 'cycles', 'prescriptions',
+        'workout_sessions', 'sets', 'rep_max_records'
     ]
 );
 
 select results_eq(
-    $$select id, array_to_string(measures, ','), load::text from ref_log_formats order by id$$,
+    $$select id, array_to_string(measures, ','), load from ref_log_formats order by id$$,
     $$values
         ('bodyweight_reps', 'reps', 'optional'),
         ('cardio', 'duration_s,distance_m', 'none'),
         ('carry', 'duration_s,distance_m', 'required'),
         ('hold', 'duration_s', 'optional'),
-        ('routine', 'reps', 'optional'),
         ('weight_reps', 'reps', 'required')$$,
-    'the 6 log formats are reference data'
+    'the 5 log formats are reference data'
 );
 
 select results_eq(
     $$select (select count(*)::int from ref_load_types), (select count(*)::int from ref_laterality_types),
-             (select count(*)::int from ref_relation_types), (select count(*)::int from ref_workout_sources)$$,
-    $$values (13, 3, 3, 2)$$,
-    'the lookup lists are reference data'
+             (select string_agg(slug, ',') from ref_workout_sources)$$,
+    $$values (13, 3, 'apple_health')$$,
+    'the lookup lists are reference data; no source means manual'
+);
+
+select results_eq(
+    $$select category, string_agg(slug, ',' order by sort_order) from ref_session_types
+      where user_id is null group by category order by min(sort_order)$$,
+    $$values
+        ('strength', 'lower,upper,chest,back,shoulder,arm,core,full_body'),
+        ('power', 'plyo,sprint'),
+        ('cardio', 'run,bike,swim'),
+        ('mobility', 'stretch,mobility_stretch,yoga')$$,
+    'the 16 starter session types'
+);
+
+select results_eq(
+    $$select (select string_agg(slug, ',' order by slug) from exercises where user_id is null),
+             (select count(*)::int from exercise_relationships where user_id is null)$$,
+    $$values ('back_squat,bench_press,bicep_curl,bodyweight_squat,deadlift,front_squat,goblet_squat,reverse_fly,shoulder_press', 3)$$,
+    'the 9 starter exercises and 3 starter relationships'
 );
 
 select is(
@@ -44,12 +63,13 @@ select is(
 );
 
 select is(
-    (select count(*)::int from exercises) + (select count(*)::int from exercise_relations)
-    + (select count(*)::int from plans) + (select count(*)::int from plan_versions)
-    + (select count(*)::int from workouts)
-    + (select count(*)::int from sets),
+    (select count(*)::int from exercises where user_id is not null)
+    + (select count(*)::int from exercise_relationships where user_id is not null)
+    + (select count(*)::int from routines) + (select count(*)::int from routine_versions)
+    + (select count(*)::int from workout_sessions) + (select count(*)::int from sets)
+    + (select count(*)::int from profiles),
     0,
-    'no seed data'
+    'no user data'
 );
 
 insert into exercises (slug, name, log_format, laterality, updated_at)
@@ -73,8 +93,8 @@ select throws_ok(
 );
 
 select throws_ok(
-    $$insert into plans (slug, name) values ('bad-slug', 'Bad')$$,
-    '23514', null, 'plan slugs use _, not -'
+    $$insert into routines (slug, name) values ('bad-slug', 'Bad')$$,
+    '23514', null, 'routine slugs use _, not -'
 );
 
 select throws_ok(
@@ -101,8 +121,13 @@ select is(
 );
 
 select throws_ok(
-    $$insert into workouts (source) values ('strava')$$,
-    '23503', null, 'workout sources come from ref_workout_sources'
+    $$insert into workout_sessions (session_date) values (current_date)$$,
+    '23502', null, 'every workout has a session type'
+);
+
+select throws_ok(
+    $$insert into profiles (time_zone) values ('Mars/Olympus')$$,
+    '23514', null, 'a profile''s time zone must exist'
 );
 
 -- The API roles of Supabase have grants on the public schema.
@@ -111,7 +136,7 @@ select throws_ok(
     $$select count(*) from ref_log_formats$$, '42501', null, 'anon cannot read any table'
 );
 select throws_ok(
-    $$select commit_plan_version('any', '{}')$$, '42501', null, 'anon cannot call the functions'
+    $$select commit_routine_version('any', '{}')$$, '42501', null, 'anon cannot call the functions'
 );
 reset role;
 

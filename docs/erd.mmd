@@ -1,0 +1,211 @@
+erDiagram
+    %% Workout tracker: ERD of the database as built (migrations up to 20261221200000).
+    %% Subject areas: Routine, Program, Library and reference data, Actual, Profile.
+    %% Boxes show PK, FKs and the fields that matter, not full column lists.
+    %% Every table also has housekeeping columns (created_at, and updated_at where rows change).
+    %% Ownership: every user-owned row has user_id uuid default auth.uid(), FK to auth.users(id)
+    %% on delete cascade. Children also carry a composite (parent_id, user_id) FK to their parent.
+    %% Lines to auth.users are not drawn.
+    %% Starters: exercises, exercise_relationships and ref_session_types rows with user_id null
+    %% are shared by every user and read-only to them.
+    %% Small fixed vocabularies (level, set_type, intensity_type, relationship_type, reason,
+    %% category, source) are text columns with a CHECK constraint.
+
+    %% ---------------- Routine (loose layer: what to do, no dates, no load) ----------------
+    routines {
+        bigint id PK
+        uuid user_id FK
+        text slug UK "per user"
+        text name
+    }
+    routine_versions {
+        bigint id PK
+        uuid user_id FK
+        bigint routine_id FK
+        smallint version_no "edited in place until a workout uses it, then frozen"
+        text change_note "nullable"
+    }
+    routine_sessions {
+        bigint id PK
+        uuid user_id FK
+        bigint routine_version_id FK
+        bigint session_type_id FK
+        text name "e.g. Leg day A; unique per version"
+        text notes "nullable"
+    }
+    routine_exercises {
+        bigint id PK "a slot"
+        uuid user_id FK
+        bigint routine_session_id FK
+        bigint exercise_id FK "default exercise for the slot; starter or own"
+        smallint suggested_order "nullable; no load or targets here"
+    }
+    slot_assignments {
+        bigint id PK
+        uuid user_id FK
+        bigint routine_exercise_id FK
+        bigint exercise_id FK
+        date effective_from
+        text reason "progression, modification, alternative; append-only"
+    }
+
+    %% ---------------- Program (rigorous layer: when and how hard; placeholder in v2) ----------------
+    programs {
+        bigint id PK
+        uuid user_id FK
+        text name "several can run in parallel"
+    }
+    cycles {
+        bigint id PK
+        uuid user_id FK
+        bigint program_id FK
+        bigint parent_id FK "self: micro to meso to macro; nullable"
+        text name "nullable label, e.g. Hypertrophy block"
+        text level "macro, meso, micro; no overlap per program and level"
+        date start_date
+        date end_date
+    }
+    prescriptions {
+        bigint id PK
+        uuid user_id FK
+        bigint routine_exercise_id FK "the slot being dosed"
+        bigint microcycle_id FK "cycles row with level micro"
+        smallint target_sets
+        smallint target_reps "nullable"
+        text intensity_type "rpe, rir, pct_1rm; nullable"
+        numeric intensity_value "set together with intensity_type"
+        numeric target_load_lb "nullable"
+    }
+
+    %% ---------------- Library and reference data ----------------
+    exercises {
+        bigint id PK
+        uuid user_id FK "nullable; null = starter"
+        text slug UK "unique among starters and per user; a user's slug never repeats a starter's"
+        text name
+        text log_format FK
+        text laterality FK
+        text description "nullable; the standard description"
+        text_array cues
+        boolean is_composite "logged as one exercise, never split per move"
+    }
+    exercise_notes {
+        bigint id PK
+        uuid user_id FK
+        bigint exercise_id FK "starter or own; unique per user"
+        text notes "nullable; the user's own, on top of the description"
+        text_array cues
+    }
+    exercise_relationships {
+        bigint id PK
+        uuid user_id FK "nullable; null = starter"
+        bigint from_exercise_id FK
+        bigint to_exercise_id FK
+        text relationship_type "progression (easier to harder), alternative (smaller id first), component"
+        smallint position "component rows only"
+    }
+    ref_session_types {
+        bigint id PK
+        uuid user_id FK "nullable; null = starter"
+        text slug UK "unique among starters and per user"
+        text name
+        text category "strength, power, cardio, mobility"
+        smallint sort_order
+        boolean is_archived
+    }
+    ref_log_formats {
+        text id PK "bodyweight_reps, cardio, carry, hold, weight_reps"
+        text name
+        text_array measures "reps, duration_s, distance_m"
+        text load "required, optional, none"
+    }
+    ref_laterality_types {
+        text id PK "bilateral, per_side, alternate_side"
+        text side_mode "required, optional, none"
+    }
+    ref_load_types {
+        text id PK "barbell, dumbbell_pair, band, ..."
+    }
+    ref_workout_sources {
+        bigint id PK
+        text slug UK "e.g. apple_health; no row for manual"
+        text name
+    }
+
+    %% ---------------- Actual (always present) ----------------
+    workout_sessions {
+        bigint id PK
+        uuid user_id FK
+        bigint session_type_id FK "not null; full_body when none is given"
+        bigint routine_session_id FK "nullable; can be linked, changed or removed later"
+        bigint microcycle_id FK "nullable; cycles row with level micro"
+        date session_date "performed_at in the user's time zone"
+        timestamptz performed_at "nullable"
+        text external_id UK "per user"
+        text notes "nullable"
+    }
+    sets {
+        bigint id PK "fact table: one row per performed set"
+        uuid user_id FK
+        bigint workout_session_id FK
+        bigint exercise_id FK "starter or own"
+        bigint routine_exercise_id FK "nullable; the slot this set fills, in its workout's routine session"
+        bigint source_id FK "nullable; null = manual entry"
+        smallint set_number
+        text set_type "warmup, working, drop, amrap, test; default working"
+        text side "nullable; left, right"
+        smallint reps
+        integer duration_s
+        numeric distance_m
+        numeric load_lb "total external load"
+        text load_type FK "nullable"
+        numeric actual_rpe
+        jsonb optional_metrics "tempo, rest_s"
+        text notes "nullable"
+    }
+    rep_max_records {
+        bigint id PK "append-only"
+        uuid user_id FK
+        bigint exercise_id FK
+        bigint source_set_id FK "nullable"
+        numeric load_lb
+        smallint reps "1 for a 1RM"
+        date recorded_on
+        text source "tested, manual"
+    }
+
+    %% ---------------- Profile ----------------
+    profiles {
+        uuid id PK "= auth.users.id; optional row"
+        text time_zone "default America/New_York"
+    }
+
+    %% ---------------- Relationships ----------------
+    routines ||--|{ routine_versions : "has versions"
+    routine_versions ||--|{ routine_sessions : "defines"
+    routine_sessions ||--o{ routine_exercises : "has slots"
+    routine_exercises ||--o{ slot_assignments : "assigned"
+    exercises ||--o{ slot_assignments : "fills"
+    exercises ||--o{ routine_exercises : "default for"
+    ref_session_types ||--o{ routine_sessions : "types"
+
+    programs ||--o{ cycles : "contains"
+    cycles |o--o{ cycles : "parent of"
+    cycles ||--o{ prescriptions : "microcycle"
+    routine_exercises ||--o{ prescriptions : "dosed by"
+
+    exercises ||--o{ exercise_relationships : "from and to"
+    exercises ||--o{ exercise_notes : "noted by users"
+    ref_log_formats ||--o{ exercises : "logged as"
+    ref_laterality_types ||--o{ exercises : "sided as"
+
+    ref_session_types ||--o{ workout_sessions : "types"
+    routine_sessions |o--o{ workout_sessions : "followed by"
+    cycles |o--o{ workout_sessions : "counts toward"
+    workout_sessions ||--o{ sets : "has"
+    exercises ||--o{ sets : "logged as"
+    routine_exercises |o--o{ sets : "filled by"
+    ref_workout_sources |o--o{ sets : "measured by"
+    ref_load_types |o--o{ sets : "loaded with"
+    sets |o--o| rep_max_records : "may source"
+    exercises ||--o{ rep_max_records : "maxes"

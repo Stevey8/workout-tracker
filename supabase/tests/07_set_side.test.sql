@@ -9,11 +9,12 @@ insert into exercises (slug, name, log_format, laterality) values
     ('slrdl', 'SLRDL', 'bodyweight_reps', 'per_side'),
     ('squat', 'Squat', 'bodyweight_reps', 'bilateral'),
     ('lunge', 'Lunge', 'bodyweight_reps', 'alternate_side');
-insert into workouts default values;
+insert into workout_sessions (session_type_id, session_date)
+select id, current_date from ref_session_types where slug = 'full_body' and user_id is null;
 
 create function pg_temp.log(exercise text, set_number int, side text) returns void language sql as $$
-    insert into public.sets (workout_id, exercise_id, set_number, reps, side)
-    select (select max(id) from public.workouts), e.id, $2, 8, $3 from public.exercises as e where e.slug = $1
+    insert into public.sets (workout_session_id, exercise_id, set_number, reps, side)
+    select (select max(id) from public.workout_sessions), e.id, $2, 8, $3 from public.exercises as e where e.slug = $1
 $$;
 
 select lives_ok(
@@ -41,7 +42,7 @@ select throws_like(
 
 select is(
     (select string_agg(column_name, ', ' order by ordinal_position) from information_schema.columns
-     where table_schema = 'public' and table_name = 'set_log' and ordinal_position between 10 and 13),
+     where table_schema = 'public' and table_name = 'set_log' and ordinal_position between 11 and 14),
     'exercise_name, side, set_id, set_number', 'set_log shows the side next to the exercise'
 );
 

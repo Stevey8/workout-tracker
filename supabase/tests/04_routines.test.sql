@@ -1,114 +1,143 @@
--- Plan versioning, and workouts stamped with a version.
+-- Routine versions: edited in place until a workout uses them, then frozen.
+-- Workouts link to a routine session, and the link can change later.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(16);
+select plan(24);
 
 -- Rows belong to a user. The test runs as the database owner, signed in as this user.
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000a', 'test@example.com');
 set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-00000000000a"}';
 
+-- back_squat is a starter; the other two are the user's own.
 insert into exercises (slug, name, log_format, laterality)
 select v.slug, v.slug, 'weight_reps', 'bilateral'
-from (values ('back_squat'), ('leg_curl'), ('lateral_lunge')) as v (slug);
+from (values ('leg_curl'), ('lateral_lunge')) as v (slug);
 
 create function pg_temp.ex(text) returns bigint language sql as
 $$ select id from public.exercises where slug = $1 $$;
 
 create function pg_temp.body(variadic slugs text[]) returns jsonb language sql as $$
     select jsonb_build_object('sessions', jsonb_build_object(
-        'leg', jsonb_build_object('exercise_ids', (
+        'Leg day', jsonb_build_object('type', 'lower', 'exercise_ids', (
             select jsonb_agg(pg_temp.ex(s) order by o) from unnest(slugs) with ordinality as u (s, o)
         ))
     ))
 $$;
 
--- commit_plan_version ---------------------------------------------------------
+-- commit_routine_version ---------------------------------------------------------
 
 select throws_like(
-    $$select commit_plan_version('base', pg_temp.body('back_squat'))$$,
-    'unknown plan base', 'the plan must exist'
+    $$select commit_routine_version('base', pg_temp.body('back_squat'))$$,
+    'unknown routine base', 'the routine must exist'
 );
 
-insert into plans (slug, name) values ('base', 'Base phase');
+insert into routines (slug, name) values ('base', 'Base phase');
 
 select is(
-    (commit_plan_version('base', pg_temp.body('back_squat', 'leg_curl'), 'first')).version,
-    1, 'the first version is 1'
+    (commit_routine_version('base', pg_temp.body('back_squat', 'leg_curl'), 'first')).version_no,
+    1::smallint, 'the first version is 1'
 );
 select is(
-    (commit_plan_version('base', pg_temp.body('back_squat', 'leg_curl', 'lateral_lunge'), 'add lunges')).version,
-    2, 'the next version is 2'
+    (commit_routine_version('base', pg_temp.body('back_squat', 'leg_curl', 'lateral_lunge'), 'add lunges')).version_no,
+    1::smallint, 'an unused version is edited in place'
+);
+select results_eq(
+    $$select count(*)::int, max(change_note) from routine_versions$$,
+    $$values (1, 'add lunges')$$, 'still one version, with the new note'
+);
+select results_eq(
+    $$select exercise_slug from current_routine_exercises order by position$$,
+    $$values ('back_squat'), ('leg_curl'), ('lateral_lunge')$$, 'its slots replaced, in order'
 );
 
 select throws_like(
-    $$select commit_plan_version('base', '{"sessions": {"leg": {"exercise_ids": [-5, -7]}}}')$$,
+    $$select commit_routine_version('base', '{"sessions": {"leg": {"exercise_ids": [-5, -7]}}}')$$,
     'unknown exercise ids: {-7,-5}', 'every exercise id must exist'
 );
 select throws_like(
-    $$select commit_plan_version('base', '{"leg": []}')$$,
+    $$select commit_routine_version('base', '{"leg": []}')$$,
     '%"sessions" object%', 'the body needs sessions'
 );
 select throws_like(
-    $$select commit_plan_version('base', '{"sessions": {"leg": [1]}}')$$,
+    $$select commit_routine_version('base', '{"sessions": {"leg": [1]}}')$$,
     '%needs an "exercise_ids" array%', 'a session needs exercise_ids'
 );
 select throws_like(
-    $$select commit_plan_version('base', '{"sessions": {"leg": {"exercise_ids": ["squat"]}}}')$$,
+    $$select commit_routine_version('base', '{"sessions": {"leg": {"exercise_ids": ["squat"]}}}')$$,
     '%must be whole numbers%', 'exercise ids are numbers'
 );
 select throws_like(
-    format($$select commit_plan_version('base', '{"sessions": {"leg": {"exercise_ids": [%s], "sets": 3}}}')$$,
+    format($$select commit_routine_version('base', '{"sessions": {"leg": {"type": "lower", "exercise_ids": [%s], "sets": 3}}}')$$,
            pg_temp.ex('back_squat')),
-    '%unknown keys in session leg: {sets}%', 'no prescription in the plan'
+    '%unknown keys in session leg: {sets}%', 'no prescription in the routine'
 );
 select throws_like(
-    format($$select commit_plan_version('base', '{"sessions": {"Leg Day": {"exercise_ids": [%s]}}}')$$,
+    format($$select commit_routine_version('base', '{"sessions": {"Leg day": {"exercise_ids": [%s]}}}')$$,
            pg_temp.ex('back_squat')),
-    '%must be a lowercase slug%', 'session keys are slugs'
+    'unknown session types: {"Leg day"}%', 'a session has a session type'
 );
 select throws_like(
-    format($$select commit_plan_version('base', '{"sessions": {"leg": {"exercise_ids": [%1$s, %1$s]}}}')$$,
+    format($$select commit_routine_version('base', '{"sessions": {"leg": {"type": "lower", "exercise_ids": [%1$s, %1$s]}}}')$$,
            pg_temp.ex('back_squat')),
     '%listed twice%', 'an exercise is listed once per session'
 );
 
 select throws_like(
-    $$insert into plan_versions (plan_id, version, body)
-      select id, 3, '{"sessions": {}}' from plans$$,
-    'write plan versions with commit_plan_version()', 'direct inserts are refused'
+    $$insert into routine_versions (routine_id, version_no) select id, 3 from routines$$,
+    'write routine versions with commit_routine_version()', 'direct inserts are refused'
 );
 select throws_like(
-    $$update plan_versions set change_note = 'edited'$$,
-    'plan versions are immutable%', 'versions cannot be updated'
+    $$update routine_versions set change_note = 'edited'$$,
+    'routine versions are frozen%', 'versions cannot be updated directly'
 );
 select throws_like(
-    $$delete from plan_versions$$,
-    'plan versions are immutable%', 'versions cannot be deleted'
+    $$delete from routine_versions$$,
+    'routine versions are frozen%', 'versions cannot be deleted'
+);
+select throws_like(
+    $$update routine_exercises set suggested_order = 9$$,
+    'routine_exercises rows are append-only%', 'slots cannot be edited directly'
 );
 
+-- workouts ---------------------------------------------------------------------
+
+select is(
+    log_workout('{"performed_at": "2026-12-14T18:00-05:00", "routine": "base", "routine_session": "Leg day",
+        "sets": [{"exercise": "back_squat", "set": 1, "reps": 5, "load_lb": 135, "load_type": "barbell"},
+                 {"exercise": "leg_curl", "set": 1, "reps": 10, "load_lb": 60, "load_type": "machine"}]}') ->> 'status',
+    'logged', 'a workout of the routine'
+);
+select is(
+    (commit_routine_version('base', pg_temp.body('back_squat', 'lateral_lunge'), 'drop curls')).version_no,
+    2::smallint, 'a used version stays; the change is a new version'
+);
 select results_eq(
-    $$select version, change_note from current_plans where slug = 'base'$$,
-    $$values (2, 'add lunges')$$,
-    'current_plans shows the latest version'
+    $$select version_no, started_on, last_used_on from current_routines$$,
+    $$values (2::smallint, null::date, null::date)$$, 'the new version has no dates until a workout links to it'
+);
+select results_eq(
+    $$select started_on, last_used_on from routine_version_dates as d
+      join routine_versions as v on v.id = d.routine_version_id where v.version_no = 1$$,
+    $$values ('2026-12-14'::date, '2026-12-14'::date)$$, 'version 1 dates come from its workout'
 );
 
--- workouts --------------------------------------------------------------------
-
-create temp table workout as
-with w as (
-    insert into workouts (plan_version_id, session_key)
-    select plan_version_id, 'leg' from current_plans where slug = 'base'
-    returning id
-)
-select id from w;
-
-select throws_like(
-    $$update workouts set plan_version_id = null where id = (select id from workout)$$,
-    'the plan version of a workout cannot change', 'plan_version_id is never updated'
+select lives_ok(
+    $$select link_workout((select max(id) from workout_sessions),
+        (select rs.id from routine_sessions as rs join routine_versions as v on v.id = rs.routine_version_id where v.version_no = 2))$$,
+    'a workout can be relinked to the new version'
+);
+select results_eq(
+    $$select exercise_slug, slot_id is not null, routine_version from set_log order by set_id$$,
+    $$values ('back_squat', true, 2::smallint), ('leg_curl', false, 2::smallint)$$,
+    'its sets follow: a set fills a slot only if its exercise is in the session'
 );
 select lives_ok(
-    $$update workouts set notes = 'felt good' where id = (select id from workout)$$,
-    'other workout fields can change'
+    $$select link_workout((select max(id) from workout_sessions), null)$$,
+    'and unlinked'
+);
+select throws_like(
+    $$update sets set routine_exercise_id = (select min(id) from routine_exercises)$$,
+    'slot % is not in the routine session of workout %', 'a set cannot fill a slot outside its workout''s session'
 );
 
 select * from finish();

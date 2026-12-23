@@ -8,9 +8,9 @@ select no_plan();
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000a', 'test@example.com');
 set local request.jwt.claims = '{"sub": "00000000-0000-0000-0000-00000000000a"}';
 
+-- back_squat is a starter exercise (weight_reps, bilateral): every user can log it.
 insert into exercises (slug, name, log_format, laterality)
 values
-    ('back_squat', 'Back squat', 'weight_reps', 'bilateral'),
     ('bulgarian_split_squat', 'Bulgarian split squat', 'weight_reps', 'per_side'),
     ('band_pull_apart', 'Band pull-apart', 'weight_reps', 'bilateral'),
     ('push_up', 'Push-up', 'bodyweight_reps', 'bilateral'),
@@ -21,7 +21,8 @@ values
     ('plank', 'Plank', 'hold', 'bilateral'),
     ('run', 'Run', 'cardio', 'bilateral');
 
-insert into workouts (notes) values ('set validation');
+insert into workout_sessions (session_type_id, session_date, notes)
+select id, current_date, 'set validation' from ref_session_types where slug = 'full_body' and user_id is null;
 
 -- error: null when the set must be accepted, else a LIKE pattern of the error.
 create temp table cases (
@@ -77,9 +78,9 @@ from (
     select
         cases.*,
         format(
-            'insert into sets (workout_id, exercise_id, set_number, reps, duration_s, '
+            'insert into sets (workout_session_id, exercise_id, set_number, reps, duration_s, '
             'distance_m, load_lb, load_type, notes, side) values ('
-            '(select max(id) from workouts), (select id from exercises where slug = %L), '
+            '(select max(id) from workout_sessions), (select id from exercises where slug = %L), '
             '%s, %L, %L, %L, %L, %L, %L, '
             '(select ''left'' from exercises where slug = %1$L and laterality = ''per_side''))',
             exercise, row_number() over (), reps, duration_s, distance_m, load_lb, load_type, notes
@@ -109,8 +110,8 @@ select is(
 insert into ref_log_formats (id, name, measures, load) values ('erg', 'Erg', '{distance_m,reps}', 'none');
 insert into exercises (slug, name, log_format, laterality) values ('ski_erg', 'Ski erg', 'erg', 'bilateral');
 select lives_ok(
-    $$insert into sets (workout_id, exercise_id, set_number, reps, distance_m)
-      select max(w.id), (select id from exercises where slug = 'ski_erg'), 1, 30, 500 from workouts as w$$,
+    $$insert into sets (workout_session_id, exercise_id, set_number, reps, distance_m)
+      select max(w.id), (select id from exercises where slug = 'ski_erg'), 1, 30, 500 from workout_sessions as w$$,
     'a new format needs no code'
 );
 select throws_ok(
