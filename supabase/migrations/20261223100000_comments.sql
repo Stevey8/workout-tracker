@@ -1,6 +1,6 @@
 -- Comments on every table, every column that needs one, and the views.
 -- They show in the Supabase Table Editor and API docs. Concepts and how the
--- pieces fit together are in docs/glossary.md; these say what each column holds.
+-- pieces fit together are in reference/glossary.md; these say what each column holds.
 -- Comments only: no data or structure changes.
 
 -- ============================================================ shared conventions

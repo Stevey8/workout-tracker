@@ -19,15 +19,13 @@ src/workout_agent/       the Python agent: log from notes, ask questions
 tests/                   its tests, no network
 evals/                   how well it reads real notes (the notes are ignored by Git)
 conventions.example.json how one user writes their logs
-docs/glossary.md         what each term means: routine, slot, composite, cycle, ...
-docs/erd.mmd             the schema as a Mermaid ER diagram
-docs/schema-reconciliation.md  how the schema got to routines, starters and session types
-docs/TODO.md             next steps and later ideas
+reference/glossary.md    what each term means: routine, slot, composite, cycle, ...
+reference/erd.mmd        the schema as a Mermaid ER diagram
 ```
 
 ## Architecture
 
-New to the terms? Start with [docs/glossary.md](docs/glossary.md). Every table and
+New to the terms? Start with [reference/glossary.md](reference/glossary.md). Every table and
 column also has a comment in the database, shown in the Supabase Table Editor.
 
 ```
@@ -57,7 +55,7 @@ A snowflake schema: `sets` is the fact table, one row per set performed. Its
 dimensions are the workout session (out to its session type, and to the routine
 session, version and routine it followed), the exercise (out to its log format and
 laterality), the slot it filled and the load type. The `ref_` tables are the outer
-dimensions. [docs/erd.mmd](docs/erd.mmd) has every table and column.
+dimensions. [reference/erd.mmd](reference/erd.mmd) has every table and column.
 
 ### Starters and users' own rows
 
@@ -277,7 +275,7 @@ curl "$SUPABASE_URL/rest/v1/set_log?exercise_slug=eq.back_squat&order=performed_
   -H "apikey: $SUPABASE_ANON_KEY" -H "Authorization: Bearer $USER_ACCESS_TOKEN"
 ```
 
-A pre-workout brief with targets is planned, see `docs/TODO.md`.
+A pre-workout brief with targets is planned.
 
 ## Agent
 
