@@ -21,7 +21,7 @@ supabase/.temp
 
 # personal: my program and notes stay local, out of the public repo
 supabase/scripts/library/*.sql
-supabase/scripts/plans/*.sql
+supabase/scripts/routines/*.sql
 supabase/scripts/workouts/*.sql
 evals/cases/
 conventions.json

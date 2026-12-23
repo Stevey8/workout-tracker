@@ -8,7 +8,7 @@ leg day, and what should I do this week?"
 ### 1. Review
 
 - [ ] Read the Python agent: `parse.py`, `convert.py`, `agent.py`
-- [ ] Check the data in Supabase: `set_log`, `workouts`, `current_plan_sessions`, `exercises`
+- [ ] Check the data in Supabase: `set_log`, `workout_sessions`, `current_routine_sessions`, `exercise_library`
 
 ### 2. Run the agent for real
 
@@ -24,9 +24,9 @@ leg day, and what should I do this week?"
 
 ### 4. Close out
 
-- [ ] Stamp the plan version of the workout's date, not the latest one
-- [ ] Then enter the updated plyo plan: first real test of versions
-- [ ] Fill in exercise relations
+- [ ] Enter the updated plyo routine: first real test of versions
+- [ ] Fill in exercise relationships between my exercises and the starters
+- [ ] Set my time zone in `profiles` if it is not New York
 - [ ] Add a progress view: top weight, reps and volume per exercise
 - [ ] CI: run the SQL and Python tests on every push
 - [ ] Decide how to back up the hosted database
@@ -34,7 +34,9 @@ leg day, and what should I do this week?"
 
 ### Done
 
-- [x] Plans, versions and readable plan views
+- [x] Routines with versions, sessions and slots; every workout has a session type
+- [x] Starter library shared by all users, per-user time zone
+- [x] Plans, versions and readable plan views (now routines)
 - [x] `log_workout`: one call, all or nothing
 - [x] Sides, routines, unknown weights
 - [x] First Python agent: log and chat
@@ -49,7 +51,8 @@ leg day, and what should I do this week?"
 - Pre-workout brief: last sets next to targets
 - Progression rules, then planned against done
 - RPE
-- Swaps that only apply to one plan
+- Swaps that only apply to one routine (`slot_assignments` holds them; nothing writes them yet)
+- Program layer: cycles, prescriptions and rep maxes (tables exist, unused)
 
 ### Agent
 
@@ -82,7 +85,8 @@ leg day, and what should I do this week?"
 ### Other users
 
 - Profiles with lb or kg (plates by lookup: 20 kg is 45 lb)
-- Shared starter library
+- More starter exercises (a migration with the rows; merge users' copies first)
+- Hide a starter for one user
 - Admin role, only if an app needs one
 - Private schema for internal functions
 - Before sign-ups: email confirmation, rate limits, privacy note
