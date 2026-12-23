@@ -273,26 +273,47 @@ A pre-workout brief with targets is planned, see `docs/TODO.md`.
 
 ## Agent
 
-`workout log` saves one workout from notes as people write them. `workout chat`
-answers questions about past workouts, and logs too.
+`workout log` saves one workout from notes as people write them, with shorthand
+and typos. `workout chat` answers questions about past workouts, and logs too.
 
 ```
-squat 60x6, progress to 60x7     ->  3 x 6 reps @ 165 lb total (barbell)
-b squat 30x6                     ->  3 x 6 reps each side @ 60 lb total (dumbbell_pair)
+squat 60x6, progress to 60x7
+b squat on ez bar 20x10, 20x9, 20x8
 ```
 
-Logging is a fixed pipeline with one model call:
+Before saving, code shows what will be stored, one row per exercise, and Claude
+adds a remark:
+
+```
+Exercise                  Sets  Reps      Total weight  Equipment
+------------------------  ----  --------  ------------  -------------------------
+Squat                     3     6         165 lb        barbell
+Split Squat (each side)   3     10, 9, 8  60 lb         ez bar (usually dumbbell pair)
+
+Notes: squat: progress to 60x7
+
+Split squat on an EZ bar today, so 2 x 20 + 20 = 60 lb. Type y to save.
+```
+
+The table is the truth: it is built by code from the exact rows to be saved.
+Claude's remark only points at it: a swap, something vague, a habit worth
+remembering. Only the user's `y`, handled by code, saves. Claude cannot.
+
+A session can be logged bit by bit. The table comes once every exercise the plan
+has for that session is logged, or when the user says they are done.
 
 | Step | Where | By |
 | --- | --- | --- |
 | Read the notes into fields, as written | `parse.py` | Claude, with a fixed output schema |
 | Total weight, sides, default sets, what is missing | `convert.py` | Code |
-| Show what will be saved and ask | `log.py` | The user |
+| Review table | `convert.py` | Code |
+| Remark on anything worth a second look | `agent.py` | Claude |
+| Type `y` | `cli.py` | The user |
 | Check and save, all or nothing | `log_workout` | Postgres |
 
-Chat (`agent.py`) is an agent: Claude picks from four tools (`get_plan`,
-`get_history`, `log_notes`, `remember`) until it can answer. The two that change
-anything ask the user inside the tool, so the model cannot skip that.
+Both commands run the agent (`agent.py`): Claude picks from four tools
+(`get_plan`, `get_history`, `log_notes`, `remember`) until it can answer.
+`remember` asks the user inside the tool before it changes anything.
 
 How someone writes their logs is data, in `conventions.json` (copy
 `conventions.example.json`): default sets, per side or total, bar weights, usual

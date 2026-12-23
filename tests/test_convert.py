@@ -1,9 +1,10 @@
+import re
 from datetime import date
 
 import pytest
 
 from workout_agent.conventions import Conventions
-from workout_agent.convert import describe, to_workout, total_lb
+from workout_agent.convert import not_logged, review, to_workout, total_lb
 from workout_agent.parse import Entry, ParsedLog
 
 TODAY = date(2026, 12, 19)
@@ -31,6 +32,12 @@ def convert(*entries, conventions=MINE, **fields):
     log = ParsedLog(**{"day": "2026-12-14", "time": None, "session": "leg", "note": None, "unclear": [], **fields},
                     entries=list(entries))
     return to_workout(log, library=LIBRARY, load_types=LOAD_TYPES, conventions=conventions, today=TODAY)
+
+
+def table(workout, names={}, missing=(), usual={}):
+    """The cells of the review table, header first."""
+    lines = review(workout, names, missing, usual).split("\n")[2:]
+    return [re.split(r"  +", line) for line in lines if line and not line.startswith("-")]
 
 
 @pytest.mark.parametrize("weight, load_type, weight_is, total", [
@@ -82,7 +89,7 @@ def test_a_forgotten_weight_is_saved_as_blank():
     workout, questions = convert(entry("back_squat", reps=5, weight_unknown=True))
     assert not questions
     assert workout["sets"][0] == {"exercise": "back_squat", "set": 1, "reps": 5, "load_type": "barbell"}
-    assert "weight not recorded (barbell)" in describe(workout)
+    assert table(workout)[1] == ["back_squat", "3", "5", "not recorded", "barbell"]
 
 
 def test_bodyweight_and_holds_need_no_load():
@@ -136,6 +143,32 @@ def test_time_is_local_and_noon_when_unknown():
     assert convert(entry("pull_up", reps=8), day="2026-07-01", time="18:30")[0]["performed_at"] == "2026-07-01T18:30:00-04:00"
 
 
-def test_describe_shows_totals():
-    text = describe(convert(entry("split_squat", weight=30, reps=6))[0])
-    assert "3 x 6 reps each side @ 60 lb total (dumbbell_pair)" in text
+def test_review_has_one_row_per_exercise():
+    workout, _ = convert(
+        entry("split_squat", weight=30, reps=10, sets=1), entry("split_squat", weight=30, reps=9, sets=1),
+        entry("side_plank", duration_s=30), entry("pull_up", reps=8))
+    assert table(workout, {"split_squat": "Split Squat"}) == [
+        ["Exercise", "Sets", "Reps", "Total weight", "Equipment"],
+        ["Split Squat (each side)", "2", "10, 9", "60 lb", "dumbbell pair"],
+        ["side_plank (each side)", "3", "30 s", "-", "-"],
+        ["pull_up", "3", "8", "-", "-"],
+    ]
+
+
+def test_review_splits_sides_that_differ():
+    workout, _ = convert(
+        entry("split_squat", weight=30, reps=6, side="left"), entry("split_squat", weight=25, reps=6, side="right"))
+    assert [row[0] for row in table(workout)[1:]] == ["split_squat (left)", "split_squat (right)"]
+
+
+def test_review_points_out_unusual_equipment():
+    workout, _ = convert(entry("split_squat", weight=50, reps=6, equipment="barbell"))
+    assert table(workout, usual={"split_squat": "dumbbell_pair"})[1][4] == "barbell (usually dumbbell pair)"
+
+
+def test_not_logged_compares_with_the_plan_only_if_it_was_followed():
+    plan = {"sessions": {"leg": ["back_squat", "pull_up"]}}
+    workout = {"session": "leg", "plan": "base", "sets": [{"exercise": "pull_up", "set": 1, "reps": 8}]}
+    assert not_logged(workout, plan) == ["back_squat"]
+    assert not_logged({**workout, "plan": None}, plan) == []
+    assert "not logged: Squat" in review(workout, {"back_squat": "Squat"}, ["back_squat"])

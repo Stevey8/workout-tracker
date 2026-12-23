@@ -1,6 +1,7 @@
 """The agent: the model chooses which tools to call, in a loop, until it can answer.
 
-Anything that changes data asks the user inside the tool, so the model cannot skip it.
+The model cannot save a workout. log_notes holds it, and only the user's own "y",
+handled by code, saves it. Rules are confirmed inside the remember tool.
 """
 
 import json
@@ -13,12 +14,15 @@ from anthropic import beta_tool
 
 from .conventions import Conventions
 from .db import Database
-from .log import confirm, save_log
+from .log import confirm, prepare, saved
 from .parse import FALLBACK, MODEL, check
 
 SYSTEM = """You help one person log their workouts and make sense of them.
 
-- To log, pass the notes to log_notes as the user wrote them, adding any answers they gave. It converts weights by the user's conventions and asks them to confirm, so do not convert anything yourself or ask for confirmation first.
+- To log, pass the notes to log_notes as the user wrote them, adding any answers they gave. It converts weights by the user's conventions, so do not convert anything yourself.
+- Users may log a session bit by bit. Nothing is kept between calls, so pass log_notes everything they wrote about this session so far. It says what the plan still has; mention that in a few words.
+- Once the session is finished, log_notes shows the user a table of what will be saved and returns it to you. The table is what gets saved: never contradict it or describe the workout differently. Do not repeat it. Add a short remark, only on what is worth a second look: a row that does not match the notes, anything vague, equipment marked "usually", a skipped exercise. If you see a habit worth keeping, offer to remember it so they are not asked again. If nothing stands out, say so in a few words. Then ask them to type y to save, or to say what to change.
+- You cannot save. Only the user's y does that. If they want a change, call log_notes again with the corrected notes.
 - If log_notes returns questions, ask the user. Do not answer them yourself.
 - Take facts about past workouts from get_history, never from memory. Weights there are total pounds; sets of a per_side exercise have one row per side.
 - When you suggest what to do next, base it on the logged sets and notes, and say which workout it comes from. If there is little history, say so.
@@ -26,7 +30,7 @@ SYSTEM = """You help one person log their workouts and make sense of them.
 - Be brief. This is a terminal: no tables or headings."""
 
 
-def build_tools(client: anthropic.Anthropic, db: Database) -> list:
+def build_tools(client: anthropic.Anthropic, db: Database, pending: dict) -> list:
     @beta_tool
     def get_plan() -> str:
         """The current plan (exercises of each session, in order) and the exercise library."""
@@ -45,14 +49,21 @@ def build_tools(client: anthropic.Anthropic, db: Database) -> list:
         return json.dumps(found) if found else "Nothing logged that matches."
 
     @beta_tool
-    def log_notes(notes: str, overwrite: bool = False) -> str:
-        """Read workout notes, show the user the result, and save it if they confirm.
+    def log_notes(notes: str, finished: bool = False, overwrite: bool = False) -> str:
+        """Read workout notes. Once the session is finished, show the user a table of what would be saved.
 
         Args:
-            notes: The user's notes, as written, plus any answers they gave to earlier questions.
+            notes: All the user's notes on this session, as written, plus any answers they gave to earlier questions.
+            finished: True only when the user says the session is done, or when correcting a saved workout. Not needed once every planned exercise is logged.
             overwrite: Replace the workout already saved for that day and session. Only when the user asks to correct it.
         """
-        return json.dumps(save_log(client, db, notes, overwrite))
+        pending.clear()
+        result = prepare(client, db, notes, finished)
+        if result["status"] == "ready":
+            pending.update(workout=result.pop("workout"), overwrite=overwrite)
+            print(f"\n{result['table']}\n")
+            result["status"] = "shown to the user, waiting for them to type y"
+        return json.dumps(result)
 
     @beta_tool
     def remember(
@@ -97,13 +108,25 @@ def run_tool(tools: dict, call) -> dict:
 class Agent:
     def __init__(self, client: anthropic.Anthropic, db: Database) -> None:
         self.client = client
-        self.tools = build_tools(client, db)
+        self.db = db
+        self.pending: dict = {}  # a workout shown to the user, not saved yet
+        self.news: str | None = None  # what happened since the model last spoke
+        self.tools = build_tools(client, db, self.pending)
         today = datetime.now(ZoneInfo(Conventions.load().time_zone))
         self.system = f"{SYSTEM}\n\nToday is {today:%A %Y-%m-%d}."
         self.messages: list = []
 
+    def save(self) -> str:
+        """Save the workout on the table. Called by code when the user types y, never by the model."""
+        result = saved(self.db.log_workout(self.pending["workout"], self.pending["overwrite"]))
+        self.pending.clear()
+        self.news = f"(The user typed y. {result})"
+        return result
+
     def ask(self, text: str, max_turns: int = 12) -> str:
         """One question, with as many tool calls as it takes."""
+        if self.news:
+            text, self.news = f"{self.news}\n\n{text}", None
         self.messages.append({"role": "user", "content": text})
         by_name = {tool.name: tool for tool in self.tools}
         for _ in range(max_turns):

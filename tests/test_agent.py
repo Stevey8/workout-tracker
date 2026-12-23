@@ -17,13 +17,13 @@ class FakeDB:
         self.saved = []
 
     def library(self):
-        return [{"slug": "squat"}]
+        return [{"slug": "squat", "name": "Squat"}, {"slug": "lunge", "name": "Lunge"}]
 
     def load_types(self):
         return ["barbell"]
 
     def plan(self):
-        return {"slug": "base", "started_on": None, "sessions": {"leg": ["squat"]}}
+        return {"slug": "base", "started_on": None, "sessions": {"leg": ["squat", "lunge"]}}
 
     def history(self, exercise, session, workouts):
         return [{"session_key": session, "sets": []}]
@@ -70,19 +70,41 @@ def test_a_failing_tool_is_reported_to_the_model():
     assert requests[1]["messages"][-1]["content"][0]["is_error"]
 
 
-@pytest.mark.parametrize("answer, saved", [("y", 1), ("", 0)])
-def test_nothing_is_saved_without_a_yes(monkeypatch, answer, saved):
+def test_the_model_cannot_save_only_the_user_can(monkeypatch):
     monkeypatch.setattr(log_module, "read_log", lambda *a: (WORKOUT, []))
-    monkeypatch.setattr("builtins.input", lambda _: answer)
-    client, db = scripted(calls("log_notes", notes="squat"), says("ok"))[0], FakeDB()
-    Agent(client, db).ask("log it")
-    assert len(db.saved) == saved
-
-
-def test_open_questions_block_saving(monkeypatch):
-    monkeypatch.setattr(log_module, "read_log", lambda *a: (WORKOUT, ["What date?"]))
+    client, requests = scripted(calls("log_notes", notes="squat", finished=True), says("Looks right. Type y to save."))
     db = FakeDB()
-    assert log_module.save_log(None, db, "squat")["status"] == "questions" and not db.saved
+    agent = Agent(client, db)
+    assert agent.ask("log it") == "Looks right. Type y to save."
+    shown = requests[1]["messages"][-1]["content"][0]["content"]
+    assert "Squat" in shown and "waiting for them to type y" in shown  # the model sees the table
+    assert not db.saved and agent.pending
+    assert agent.save().startswith("Saved") and db.saved == [WORKOUT] and not agent.pending
+
+
+def test_new_notes_replace_the_workout_waiting(monkeypatch):
+    monkeypatch.setattr(log_module, "read_log", lambda *a: (WORKOUT, ["What date?"]))
+    agent = Agent(scripted(calls("log_notes", notes="squat", finished=True), says("When?"))[0], FakeDB())
+    agent.pending.update(workout={"old": 1}, overwrite=False)
+    agent.ask("actually")
+    assert not agent.pending
+
+
+@pytest.mark.parametrize("exercises, plan, finished, shown", [
+    (["squat"], "base", False, False),  # the plan has more
+    (["squat"], "base", True, True),  # the user says they are done
+    (["squat", "lunge"], "base", False, True),  # everything planned is logged
+    (["squat", "lunge"], None, False, False),  # no plan to compare with
+])
+def test_the_table_comes_when_the_session_is_finished(monkeypatch, exercises, plan, finished, shown):
+    workout = {"session": "leg", "plan": plan, "performed_at": "x", "sets": [{"exercise": e, "set": 1, "reps": 5} for e in exercises]}
+    monkeypatch.setattr(log_module, "read_log", lambda *a: (workout, []))
+    assert (log_module.prepare(None, FakeDB(), "notes", finished)["status"] == "ready") == shown
+
+
+def test_open_questions_come_first(monkeypatch):
+    monkeypatch.setattr(log_module, "read_log", lambda *a: (WORKOUT, ["What date?"]))
+    assert log_module.prepare(None, FakeDB(), "squat")["status"] == "questions"
 
 
 @pytest.mark.parametrize("kind, name, value, answer, reply", [
@@ -99,3 +121,15 @@ def test_rules_are_checked_and_confirmed(monkeypatch, kind, name, value, answer,
     Agent(client, FakeDB()).ask("x")
     assert requests[1]["messages"][-1]["content"][0]["content"].startswith(reply)
     assert (Conventions.load() != Conventions()) == (reply == "Saved")
+
+
+def test_typing_y_saves_through_code(monkeypatch):
+    from workout_agent.cli import converse
+
+    monkeypatch.setattr(log_module, "read_log", lambda *a: (WORKOUT, []))
+    replies = iter(["y"])
+    monkeypatch.setattr("builtins.input", lambda _: next(replies))
+    client = scripted(calls("log_notes", notes="squat", finished=True), says("Type y to save."))[0]
+    db = FakeDB()
+    converse(Agent(client, db), "log this", until_saved=True)
+    assert db.saved == [WORKOUT]

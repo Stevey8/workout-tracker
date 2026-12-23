@@ -118,20 +118,54 @@ def _load(entry: Entry, exercise: dict, load_types: list[str], conventions: Conv
         return {}, str(error)
 
 
-def describe(workout: dict) -> str:
-    """The workout as it will be saved, one line per exercise and kind of set."""
-    groups: dict[tuple, dict[int, set]] = {}
+def not_logged(workout: dict, plan: dict) -> list[str]:
+    """Exercises the plan has for this session that are not in the workout."""
+    planned = plan["sessions"].get(workout.get("session"), []) if workout.get("plan") else []
+    done = {row["exercise"] for row in workout["sets"]}
+    return [slug for slug in planned if slug not in done]
+
+
+def review(workout: dict, names: dict[str, str], missing: list[str] = (), usual: dict[str, str] = {}) -> str:
+    """The workout as it will be saved, for the user to check: a table with one row per exercise.
+
+    usual: the load type each exercise is normally done with. Anything else is pointed out.
+    """
+    by_exercise: dict[str, dict] = {}
     for row in workout["sets"]:
-        key = (row["exercise"], row.get("reps"), row.get("duration_s"), row.get("distance_m"),
-               row.get("load_lb"), row.get("load_type"))
-        groups.setdefault(key, {}).setdefault(row["set"], set()).add(row.get("side"))
-    lines = [f"{workout.get('session')}, {workout.get('performed_at')}, {workout.get('plan') or 'no'} plan"]
-    for (slug, reps, seconds, meters, load, load_type), sets in groups.items():
-        what = [f"{v:g} {unit}" for v, unit in ((reps, "reps"), (seconds, "s"), (meters, "m")) if v is not None]
-        sides = {side for group in sets.values() for side in group}
-        each = " each side" if {"left", "right"} <= sides else "".join(f" {s} only" for s in sides if s)
-        weight = f" @ {load:g} lb total" if load is not None else " @ weight not recorded" if load_type else ""
-        lines.append(f"  {slug:<32} {len(sets)} x {', '.join(what)}{each}{weight}{f' ({load_type})' if load_type else ''}")
+        by_exercise.setdefault(row["exercise"], {}).setdefault(row.get("side"), []).append(row)
+    table = [("Exercise", "Sets", "Reps", "Total weight", "Equipment")]
+    for slug, sides in by_exercise.items():
+        cells = {side: _cells(rows, usual.get(slug)) for side, rows in sides.items()}
+        if {"left", "right"} == set(cells) and cells["left"] == cells["right"]:
+            cells = {"each side": cells["left"]}
+        for side, values in cells.items():  # sides that differ get a row each
+            table.append((names.get(slug, slug) + (f" ({side})" if side else ""), *values))
+    widths = [max(len(row[i]) for row in table) for i in range(len(table[0]))]
+    table.insert(1, tuple("-" * width for width in widths))
+    lines = ["  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip() for row in table]
+    plan = f"plan {workout['plan']}" if workout.get("plan") else "no plan"
+    lines = [f"{workout.get('session')}, {workout.get('performed_at', '')[:10]}, {plan}", "", *lines]
     if workout.get("notes"):
-        lines.append(f"  notes: {workout['notes']}")
+        lines += ["", f"Notes: {workout['notes']}"]
+    if missing:
+        lines += ["", f"In the plan, not logged: {', '.join(names.get(slug, slug) for slug in missing)}"]
     return "\n".join(lines)
+
+
+def _cells(rows: list[dict], usual: str | None = None) -> tuple[str, str, str, str]:
+    """Sets, reps (or time, distance), weight and equipment. A value that changes is listed set by set."""
+    def each(texts: list[str]) -> str:
+        return texts[0] if len(set(texts)) == 1 else ", ".join(texts)
+
+    units = (("reps", ""), ("duration_s", " s"), ("distance_m", " m"))
+    done = [" / ".join(f"{row[key]:g}{unit}" for key, unit in units if row.get(key) is not None) for row in rows]
+    weight = [f"{row['load_lb']:g} lb" if "load_lb" in row else "not recorded" if "load_type" in row else "-" for row in rows]
+    equipment = [_equipment(row.get("load_type"), usual) for row in rows]
+    return str(len(rows)), each(done), each(weight), each(equipment)
+
+
+def _equipment(load_type: str | None, usual: str | None) -> str:
+    if load_type is None:
+        return "-"
+    text = load_type.replace("_", " ")
+    return f"{text} (usually {usual.replace('_', ' ')})" if usual and load_type != usual else text

@@ -57,6 +57,11 @@ leg day, and what should I do this week?"
 - Learn habits from past logs, and ask before saving them
 - Compare cheaper models on the evals
 
+### Demo
+
+- Show how I log, start to finish, with made-up notes
+- Hint at other ways to write the same thing: Claude reads them too
+
 ### ML
 
 - Exercise embeddings: suggest alternatives, progressions, modifications
