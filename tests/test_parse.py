@@ -12,7 +12,7 @@ from workout_agent.conventions import Conventions
 from workout_agent.parse import ModelError, ParsedLog, parse_notes
 from test_agent import FakeDB
 
-ANSWER = {"day": "2026-12-14", "time": None, "session": "leg", "note": None, "unclear": [], "entries": [
+ANSWER = {"day": "2026-12-14", "time": None, "routine_session": "leg", "session_type": "lower", "note": None, "unclear": [], "entries": [
     {"written_name": "b squat", "exercise": "b_splitsquat", "sets": None, "reps": 6, "duration_s": None,
      "distance_m": None, "weight": 30, "weight_unknown": False, "equipment": None, "weight_is": None, "side": None, "note": None}]}
 
@@ -28,7 +28,8 @@ def client(text: str, sent: list, stop_reason="end_turn") -> anthropic.Anthropic
 
 
 def parse(c):
-    return parse_notes(c, "b squat 30x6", library=[], sessions={}, load_types=[], conventions=Conventions(), today=date(2026, 12, 19))
+    return parse_notes(c, "b squat 30x6", library=[], routine_sessions={}, session_types=[], load_types=[],
+                       conventions=Conventions(), today=date(2026, 12, 19))
 
 
 def test_parse_round_trip():
@@ -50,5 +51,5 @@ def test_agent_request(tmp_path, monkeypatch):
     sent = []
     assert Agent(client("Hi.", sent), FakeDB()).ask("hello") == "Hi."
     tools = {t["name"]: t for t in sent[0][1]["tools"]}
-    assert set(tools) == {"get_plan", "get_history", "log_notes", "remember"}
+    assert set(tools) == {"get_routine", "get_history", "log_notes", "remember"}
     assert tools["log_notes"]["input_schema"]["required"] == ["notes"]

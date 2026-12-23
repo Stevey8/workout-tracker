@@ -14,17 +14,19 @@ from anthropic import beta_tool
 
 from .conventions import Conventions
 from .db import Database
-from .log import confirm, prepare, saved
+from .log import confirm, conventions_for, prepare, saved
 from .parse import FALLBACK, MODEL, check
 
 SYSTEM = """You help one person log their workouts and make sense of them.
 
 - To log, pass the notes to log_notes as the user wrote them, adding any answers they gave. It converts weights by the user's conventions, so do not convert anything yourself.
-- Users may log a session bit by bit. Nothing is kept between calls, so pass log_notes everything they wrote about this session so far. It says what the plan still has; mention that in a few words.
+- Users may log a session bit by bit. Nothing is kept between calls, so pass log_notes everything they wrote about this session so far. It says what the routine session still has; mention that in a few words.
+- Every workout has a session type. If the user names none, log_notes picks one from the exercises, and full_body when nothing fits. The table shows it: mention it if it looks like a guess.
 - Once the session is finished, log_notes shows the user a table of what will be saved and returns it to you. The table is what gets saved: never contradict it or describe the workout differently. Do not repeat it. Add a short remark, only on what is worth a second look: a row that does not match the notes, anything vague, equipment marked "usually", a skipped exercise. If you see a habit worth keeping, offer to remember it so they are not asked again. If nothing stands out, say so in a few words. Then ask them to type y to save, or to say what to change.
 - You cannot save. Only the user's y does that. If they want a change, call log_notes again with the corrected notes.
 - If log_notes returns questions, ask the user. Do not answer them yourself.
 - Take facts about past workouts from get_history, never from memory. Weights there are total pounds; sets of a per_side exercise have one row per side.
+- The library has starter exercises, shared by everyone, and the user's own. A short name ("squat") means the exercise the context points to: the one in the routine session, else the one they log most.
 - When you suggest what to do next, base it on the logged sets and notes, and say which workout it comes from. If there is little history, say so.
 - When the user states a lasting habit ("I always write plates per side"), or you see the same pattern several times, offer it to `remember`. A one-day exception is not a habit.
 - Be brief. This is a terminal: no tables or headings."""
@@ -32,9 +34,9 @@ SYSTEM = """You help one person log their workouts and make sense of them.
 
 def build_tools(client: anthropic.Anthropic, db: Database, pending: dict) -> list:
     @beta_tool
-    def get_plan() -> str:
-        """The current plan (exercises of each session, in order) and the exercise library."""
-        return json.dumps({"plan": db.plan(), "library": db.library()})
+    def get_routine() -> str:
+        """The current routine (each session's type and exercises, in order), the session types and the exercise library."""
+        return json.dumps({"routine": db.routine(), "session_types": db.session_types(), "library": db.library()})
 
     @beta_tool
     def get_history(exercise: str | None = None, session: str | None = None, workouts: int = 3) -> str:
@@ -42,7 +44,7 @@ def build_tools(client: anthropic.Anthropic, db: Database, pending: dict) -> lis
 
         Args:
             exercise: Only this exercise, by slug.
-            session: Only this session, by key.
+            session: Only this session: a routine session name or a session type slug.
             workouts: How many workouts to return.
         """
         found = db.history(exercise, session, workouts)
@@ -54,7 +56,7 @@ def build_tools(client: anthropic.Anthropic, db: Database, pending: dict) -> lis
 
         Args:
             notes: All the user's notes on this session, as written, plus any answers they gave to earlier questions.
-            finished: True only when the user says the session is done, or when correcting a saved workout. Not needed once every planned exercise is logged.
+            finished: True only when the user says the session is done, or when correcting a saved workout. Not needed once every exercise of the routine session is logged.
             overwrite: Replace the workout already saved for that day and session. Only when the user asks to correct it.
         """
         pending.clear()
@@ -94,7 +96,7 @@ def build_tools(client: anthropic.Anthropic, db: Database, pending: dict) -> lis
         updated.save()
         return "Saved."
 
-    return [get_plan, get_history, log_notes, remember]
+    return [get_routine, get_history, log_notes, remember]
 
 
 def run_tool(tools: dict, call) -> dict:
@@ -112,7 +114,7 @@ class Agent:
         self.pending: dict = {}  # a workout shown to the user, not saved yet
         self.news: str | None = None  # what happened since the model last spoke
         self.tools = build_tools(client, db, self.pending)
-        today = datetime.now(ZoneInfo(Conventions.load().time_zone))
+        today = datetime.now(ZoneInfo(conventions_for(db).time_zone))
         self.system = f"{SYSTEM}\n\nToday is {today:%A %Y-%m-%d}."
         self.messages: list = []
 

@@ -3,7 +3,8 @@
     uv run --env-file .env python evals/run.py
 
 Cases are JSON files in evals/cases (ignored by Git): notes, expected, and today
-(optional, the day they were written). Each run calls the API once per case.
+(optional, the day they were written). expected names its routine_session, or
+its type if it followed no routine. Each run calls the API once per case.
 """
 
 import json
@@ -29,7 +30,8 @@ def main() -> None:
         want = case["expected"]
         got, questions = read_log(client, db, case["notes"], date.fromisoformat(case.get("today", want["performed_at"][:10])))
         missing, extra = rows(want) - rows(got), rows(got) - rows(want)
-        same_day = (got.get("performed_at") or "")[:10] == want["performed_at"][:10] and got.get("session") == want["session"]
+        session = lambda w: w.get("routine_session") or w.get("type")  # noqa: E731
+        same_day = (got.get("performed_at") or "")[:10] == want["performed_at"][:10] and session(got) == session(want)
         ok = not (missing or extra or questions) and same_day
         passed += ok
         print(f"{'PASS' if ok else 'FAIL'} {path.stem}: {len(rows(want)) - len(missing)}/{len(rows(want))} rows")

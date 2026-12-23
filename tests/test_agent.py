@@ -9,7 +9,7 @@ from workout_agent import log as log_module
 from workout_agent.agent import Agent
 from workout_agent.conventions import Conventions
 
-WORKOUT = {"session": "leg", "performed_at": "x", "sets": [{"exercise": "squat", "set": 1, "reps": 5}]}
+WORKOUT = {"type": "lower", "performed_at": "x", "sets": [{"exercise": "squat", "set": 1, "reps": 5}]}
 
 
 class FakeDB:
@@ -22,11 +22,20 @@ class FakeDB:
     def load_types(self):
         return ["barbell"]
 
-    def plan(self):
-        return {"slug": "base", "started_on": None, "sessions": {"leg": ["squat", "lunge"]}}
+    def session_types(self):
+        return [{"slug": "lower", "name": "Lower (leg)", "category": "strength"}]
+
+    def time_zone(self):
+        return None
+
+    def routine(self):
+        return {"slug": "base", "sessions": {"leg": {"type": "lower", "exercises": ["squat", "lunge"]}}}
+
+    def usual_session_types(self):
+        return {"squat": "lower"}
 
     def history(self, exercise, session, workouts):
-        return [{"session_key": session, "sets": []}]
+        return [{"session_type": session, "sets": []}]
 
     def log_workout(self, workout, overwrite):
         self.saved.append(workout)
@@ -90,14 +99,14 @@ def test_new_notes_replace_the_workout_waiting(monkeypatch):
     assert not agent.pending
 
 
-@pytest.mark.parametrize("exercises, plan, finished, shown", [
-    (["squat"], "base", False, False),  # the plan has more
+@pytest.mark.parametrize("exercises, routine, finished, shown", [
+    (["squat"], "base", False, False),  # the routine session has more
     (["squat"], "base", True, True),  # the user says they are done
-    (["squat", "lunge"], "base", False, True),  # everything planned is logged
-    (["squat", "lunge"], None, False, False),  # no plan to compare with
+    (["squat", "lunge"], "base", False, True),  # everything in the routine session is logged
+    (["squat", "lunge"], None, False, False),  # no routine to compare with
 ])
-def test_the_table_comes_when_the_session_is_finished(monkeypatch, exercises, plan, finished, shown):
-    workout = {"session": "leg", "plan": plan, "performed_at": "x", "sets": [{"exercise": e, "set": 1, "reps": 5} for e in exercises]}
+def test_the_table_comes_when_the_session_is_finished(monkeypatch, exercises, routine, finished, shown):
+    workout = {"routine_session": "leg", "routine": routine, "performed_at": "x", "sets": [{"exercise": e, "set": 1, "reps": 5} for e in exercises]}
     monkeypatch.setattr(log_module, "read_log", lambda *a: (workout, []))
     assert (log_module.prepare(None, FakeDB(), "notes", finished)["status"] == "ready") == shown
 

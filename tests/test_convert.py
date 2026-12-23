@@ -14,8 +14,9 @@ LIBRARY = [
     {"slug": "split_squat", "log_format": "weight_reps", "laterality": "per_side"},
     {"slug": "pull_up", "log_format": "bodyweight_reps", "laterality": "bilateral"},
     {"slug": "side_plank", "log_format": "hold", "laterality": "per_side"},
-    {"slug": "wrist_routine", "log_format": "routine", "laterality": "per_side"},
+    {"slug": "wrist_routine", "log_format": "bodyweight_reps", "laterality": "per_side", "is_composite": True},
 ]
+ROUTINE = {"slug": "base", "sessions": {"leg": {"type": "lower", "exercises": ["back_squat", "pull_up"]}}}
 MINE = Conventions(
     default_sets=3,
     weight_written_as={"barbell": "per_side", "dumbbell_pair": "per_side", "trap_bar": "per_side"},
@@ -29,9 +30,10 @@ def entry(exercise, **fields) -> Entry:
 
 
 def convert(*entries, conventions=MINE, **fields):
-    log = ParsedLog(**{"day": "2026-12-14", "time": None, "session": "leg", "note": None, "unclear": [], **fields},
-                    entries=list(entries))
-    return to_workout(log, library=LIBRARY, load_types=LOAD_TYPES, conventions=conventions, today=TODAY)
+    log = ParsedLog(**{"day": "2026-12-14", "time": None, "routine_session": None, "session_type": "lower", "note": None,
+                       "unclear": [], **fields}, entries=list(entries))
+    return to_workout(log, library=LIBRARY, load_types=LOAD_TYPES, conventions=conventions, today=TODAY,
+                      routine=ROUTINE, session_types=["lower", "core", "full_body"])
 
 
 def table(workout, names={}, missing=(), usual={}):
@@ -66,7 +68,7 @@ def test_per_side_is_one_row_per_side():
         "exercise": "split_squat", "set": 1, "side": "left", "reps": 6, "load_lb": 60, "load_type": "dumbbell_pair"}
 
 
-def test_naming_a_routine_is_enough():
+def test_naming_a_composite_is_enough():
     workout, questions = convert(entry("wrist_routine"))
     assert not questions
     assert workout["sets"] == [{"exercise": "wrist_routine", "set": 1, "side": s, "reps": 1} for s in ("left", "right")]
@@ -99,17 +101,17 @@ def test_bodyweight_and_holds_need_no_load():
     assert workout["sets"][1] == {"exercise": "side_plank", "set": 1, "side": "left", "duration_s": 30}
 
 
-@pytest.mark.parametrize("day, session, plan", [
-    ("2026-12-14", "leg", "base"),
-    ("2026-12-13", "leg", None),  # before the plan began
-    ("2026-12-14", "swim", None),  # not a session of the plan
+@pytest.mark.parametrize("routine_session, session_type, expected", [
+    ("leg", "lower", {"routine": "base", "routine_session": "leg"}),  # the type comes from the routine session
+    ("leg", None, {"routine": "base", "routine_session": "leg"}),
+    ("arm day", "core", {"type": "core"}),  # not a session of the routine
+    (None, "core", {"type": "core"}),
+    (None, None, {}),  # the database types it full_body
 ])
-def test_the_plan_is_stamped_only_while_it_was_followed(day, session, plan):
-    base = {"slug": "base", "started_on": "2026-12-14", "sessions": {"leg": []}}
-    log = ParsedLog(day=day, time=None, session=session, note=None, unclear=[], entries=[entry("pull_up", reps=8)])
-    workout, _ = to_workout(
-        log, library=LIBRARY, load_types=LOAD_TYPES, conventions=MINE, today=TODAY, plan=base)
-    assert workout.get("plan") == plan
+def test_a_workout_follows_the_routine_only_when_a_session_is_named(routine_session, session_type, expected):
+    workout, questions = convert(entry("pull_up", reps=8), routine_session=routine_session, session_type=session_type)
+    assert not questions
+    assert {k: workout[k] for k in ("routine", "routine_session", "type") if k in workout} == expected
 
 
 def test_notes_keep_their_exercise():
@@ -121,7 +123,7 @@ def test_notes_keep_their_exercise():
     (lambda: convert(entry("pull_up", reps=8), day=None), "What date"),
     (lambda: convert(entry("pull_up", reps=8), day="2026-12-25"), "in the future"),
     (lambda: convert(entry("pull_up", reps=8), day="Monday"), "What date and time"),
-    (lambda: convert(entry("pull_up", reps=8), session=None), "Which session"),
+    (lambda: convert(entry("pull_up", reps=8), session_type="leg_day"), "not one of your session types"),
     (lambda: convert(), "no sets"),
     (lambda: convert(entry(None, reps=8)), "not in your library"),
     (lambda: convert(entry("back_squat", reps=8)), "What weight"),
@@ -166,9 +168,8 @@ def test_review_points_out_unusual_equipment():
     assert table(workout, usual={"split_squat": "dumbbell_pair"})[1][4] == "barbell (usually dumbbell pair)"
 
 
-def test_not_logged_compares_with_the_plan_only_if_it_was_followed():
-    plan = {"sessions": {"leg": ["back_squat", "pull_up"]}}
-    workout = {"session": "leg", "plan": "base", "sets": [{"exercise": "pull_up", "set": 1, "reps": 8}]}
-    assert not_logged(workout, plan) == ["back_squat"]
-    assert not_logged({**workout, "plan": None}, plan) == []
+def test_not_logged_compares_with_the_routine_only_if_it_was_followed():
+    workout = {"routine_session": "leg", "routine": "base", "sets": [{"exercise": "pull_up", "set": 1, "reps": 8}]}
+    assert not_logged(workout, ROUTINE) == ["back_squat"]
+    assert not_logged({**workout, "routine": None}, ROUTINE) == []
     assert "not logged: Squat" in review(workout, {"back_squat": "Squat"}, ["back_squat"])

@@ -15,7 +15,7 @@ NEEDS = {
     "hold": (("duration_s",), "How long did you hold {}?"),
     "carry": (("duration_s", "distance_m"), "How far or how long was {}?"),
     "cardio": (("duration_s", "distance_m"), "How far or how long was {}?"),
-}  # a routine needs nothing: naming it means one round
+}  # a composite needs nothing: naming it means one round
 
 
 def total_lb(weight: float, load_type: str, conventions: Conventions, weight_is: str | None = None) -> float:
@@ -30,16 +30,20 @@ def total_lb(weight: float, load_type: str, conventions: Conventions, weight_is:
 
 def to_workout(
     log: ParsedLog, *, library: list[dict], load_types: list[str], conventions: Conventions, today: date,
-    plan: dict | None = None,
+    routine: dict | None = None, session_types: list[str] | None = None,
 ) -> tuple[dict, list[str]]:
-    """The argument of log_workout, and what must be answered before it can be saved."""
+    """The argument of log_workout, and what must be answered before it can be saved.
+
+    The workout follows the routine only if the notes name one of its sessions: nothing links by date,
+    and the link can be changed later. Without a session type, the database types it full_body.
+    """
     exercises = {e["slug"]: e for e in library}
     questions = list(log.unclear)
     notes = [log.note] if log.note else []
     rows: list[dict] = []
     done: dict[tuple, int] = defaultdict(int)  # sets so far, by exercise and side
 
-    performed_at = plan_slug = None
+    performed_at = None
     if log.day is None:
         questions.append("What date was this workout?")
     else:
@@ -51,12 +55,14 @@ def to_workout(
         else:
             if day > today:
                 questions.append(f"{day} is in the future. What date was this workout?")
-            # Earlier workouts are saved without a plan: they did not follow this one.
-            if plan and plan["started_on"] and str(day) >= plan["started_on"] and log.session in plan["sessions"]:
-                plan_slug = plan["slug"]
             performed_at = datetime.combine(day, start, ZoneInfo(conventions.time_zone)).isoformat()
-    if log.session is None:
-        questions.append("Which session was this?")
+    session: dict = {}
+    if routine and log.routine_session in routine.get("sessions", {}):
+        session = {"routine": routine["slug"], "routine_session": log.routine_session}  # its type comes with it
+    elif log.session_type:
+        if session_types is not None and log.session_type not in session_types:
+            questions.append(f'"{log.session_type}" is not one of your session types. Which one was this workout?')
+        session = {"type": log.session_type}
     if not log.entries:
         questions.append("I found no sets in these notes. What did you do?")
 
@@ -71,12 +77,12 @@ def to_workout(
         load, question = _load(entry, exercise, load_types, conventions)
         if question:
             questions.append(question)
+        composite = exercise.get("is_composite", False)
         measures, ask = NEEDS.get(exercise["log_format"], ((), ""))
-        if measures and all(getattr(entry, m) is None for m in measures):
+        if measures and not composite and all(getattr(entry, m) is None for m in measures):
             questions.append(ask.format(slug))
-        routine = exercise["log_format"] == "routine"
-        reps = entry.reps or (1 if routine else None)
-        sets = entry.sets or (1 if routine else conventions.default_sets)
+        reps = entry.reps or (1 if composite else None)
+        sets = entry.sets or (1 if composite else conventions.default_sets)
         if sets is None:
             questions.append(f"How many sets of {slug}?")
             continue
@@ -95,7 +101,7 @@ def to_workout(
                 rows.append({k: v for k, v in row.items() if v is not None})
                 done[slug, side] = first[side] + i
 
-    workout = {"performed_at": performed_at, "session": log.session, "plan": plan_slug, "notes": "; ".join(notes) or None, "sets": rows}
+    workout = {"performed_at": performed_at, **session, "notes": "; ".join(notes) or None, "sets": rows}
     return {k: v for k, v in workout.items() if v is not None}, questions
 
 
@@ -118,9 +124,10 @@ def _load(entry: Entry, exercise: dict, load_types: list[str], conventions: Conv
         return {}, str(error)
 
 
-def not_logged(workout: dict, plan: dict) -> list[str]:
-    """Exercises the plan has for this session that are not in the workout."""
-    planned = plan["sessions"].get(workout.get("session"), []) if workout.get("plan") else []
+def not_logged(workout: dict, routine: dict) -> list[str]:
+    """Exercises the routine session has that are not in the workout."""
+    session = routine["sessions"].get(workout.get("routine_session"), {}) if workout.get("routine") else {}
+    planned = session.get("exercises", [])
     done = {row["exercise"] for row in workout["sets"]}
     return [slug for slug in planned if slug not in done]
 
@@ -143,12 +150,13 @@ def review(workout: dict, names: dict[str, str], missing: list[str] = (), usual:
     widths = [max(len(row[i]) for row in table) for i in range(len(table[0]))]
     table.insert(1, tuple("-" * width for width in widths))
     lines = ["  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip() for row in table]
-    plan = f"plan {workout['plan']}" if workout.get("plan") else "no plan"
-    lines = [f"{workout.get('session')}, {workout.get('performed_at', '')[:10]}, {plan}", "", *lines]
+    session = workout.get("routine_session") or workout.get("type") or "full_body"
+    routine = f"routine {workout['routine']}" if workout.get("routine") else "no routine"
+    lines = [f"{session}, {workout.get('performed_at', '')[:10]}, {routine}", "", *lines]
     if workout.get("notes"):
         lines += ["", f"Notes: {workout['notes']}"]
     if missing:
-        lines += ["", f"In the plan, not logged: {', '.join(names.get(slug, slug) for slug in missing)}"]
+        lines += ["", f"In the routine, not logged: {', '.join(names.get(slug, slug) for slug in missing)}"]
     return "\n".join(lines)
 
 
