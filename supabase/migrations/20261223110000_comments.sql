@@ -86,19 +86,10 @@ comment on column public.routine_sessions.name is 'Unique within the version. No
 comment on column public.routine_sessions.notes is 'Free text about the session.';
 
 comment on table public.routine_exercises is
-    'A slot: one exercise position in a routine session. Sets of a linked workout fill it.';
+    'The exercises of a routine session, in no particular order. One row per exercise.';
 comment on column public.routine_exercises.user_id is 'Owner.';
 comment on column public.routine_exercises.routine_session_id is 'The session it belongs to.';
-comment on column public.routine_exercises.exercise_id is 'Its default exercise. slot_assignments can swap it from a date on.';
-comment on column public.routine_exercises.suggested_order is 'Order within the session, from 1. Null = any order.';
-
-comment on table public.slot_assignments is
-    'A swap of a slot''s exercise from a date on, without a new routine version. Only added to.';
-comment on column public.slot_assignments.user_id is 'Owner.';
-comment on column public.slot_assignments.routine_exercise_id is 'The slot.';
-comment on column public.slot_assignments.exercise_id is 'The exercise it holds from effective_from on.';
-comment on column public.slot_assignments.effective_from is 'First day of the swap, in the user''s time zone.';
-comment on column public.slot_assignments.reason is 'progression (harder), modification (easier) or alternative.';
+comment on column public.routine_exercises.exercise_id is 'The exercise: a starter or one of the user''s own. Listed once per session.';
 
 -- ============================================================ workouts
 
@@ -107,7 +98,7 @@ comment on table public.workout_sessions is
 comment on column public.workout_sessions.user_id is 'Owner.';
 comment on column public.workout_sessions.session_type_id is
     'Its session type. Follows the routine session when linked; full_body when log_workout is given none.';
-comment on column public.workout_sessions.routine_session_id is 'The routine session it followed, if any. Its sets are matched to that session''s slots.';
+comment on column public.workout_sessions.routine_session_id is 'The routine session it followed, if any. link_workout adds, changes or removes it.';
 comment on column public.workout_sessions.session_date is 'Its date in the user''s time zone (profiles.time_zone).';
 comment on column public.workout_sessions.external_id is 'Id from another source or a script, unique per user. Makes imports safe to rerun.';
 comment on column public.workout_sessions.notes is 'Free text about the workout. Notes about one exercise start with its slug.';
@@ -123,7 +114,7 @@ comment on column public.sets.distance_m is 'Metres, for carry and cardio.';
 comment on column public.sets.load_lb is
     'Total external load in pounds: the bar included, both dumbbells of a pair counted. Negative = assistance. Null with a load_type = weight not known.';
 comment on column public.sets.load_type is 'Equipment that carried the load (ref_load_types). Null with load_lb null = no external load.';
-comment on column public.sets.set_type is 'warmup, working, drop, amrap or test. Null = not said.';
+comment on column public.sets.set_type is 'warmup, working, drop, amrap or test. Defaults to working.';
 comment on column public.sets.actual_rpe is 'How hard it felt, 1 to 10.';
 comment on column public.sets.notes is 'Free text about this set.';
 
@@ -145,9 +136,9 @@ comment on column public.cycles.start_date is 'First day.';
 comment on column public.cycles.end_date is 'Last day, on or after start_date.';
 
 comment on table public.prescriptions is
-    'The planned dose of one slot in one microcycle: target sets, reps, load and intensity. Placeholder.';
+    'The planned dose of one routine exercise in one microcycle: target sets, reps, load and intensity. Placeholder.';
 comment on column public.prescriptions.user_id is 'Owner.';
-comment on column public.prescriptions.routine_exercise_id is 'The slot it doses. Freezes that routine version: changes then make a new version.';
+comment on column public.prescriptions.routine_exercise_id is 'The routine exercise it doses. Freezes that routine version: changes then make a new version.';
 comment on column public.prescriptions.microcycle_id is 'The microcycle (level micro) it applies to.';
 comment on column public.prescriptions.target_sets is 'Planned sets.';
 comment on column public.prescriptions.target_reps is 'Planned reps per set.';
@@ -176,13 +167,8 @@ comment on column public.routine_version_dates.workouts is 'Number of workouts l
 comment on column public.current_routines.version_no is 'The latest version.';
 comment on column public.current_routines.started_on is 'Date of the first workout linked to this version.';
 comment on column public.current_routines.last_used_on is 'Date of the latest workout linked to this version.';
-comment on column public.current_routines.sessions is 'Each session with its number of slots, as text.';
+comment on column public.current_routines.sessions is 'Each session with its number of exercises, as text.';
 comment on column public.current_routines.body is 'The version in the shape commit_routine_version takes, so scripts can tell whether anything changed.';
-
-comment on column public.current_routine_exercises.position is 'Order within the session (suggested_order).';
-comment on column public.current_routine_exercises.exercise_id is 'The slot''s exercise today, after any slot_assignments.';
-comment on column public.current_routine_exercises.default_exercise_id is 'The slot''s exercise in the version, before any swap.';
-comment on column public.current_routine_exercises.slot_id is 'routine_exercises.id.';
 
 comment on column public.current_routine_sessions.times_done is 'Workouts linked to this session.';
 comment on column public.current_routine_sessions.last_session_date is 'Date of the latest of them.';
@@ -192,7 +178,6 @@ comment on view public.set_log is
 comment on column public.set_log.routine_slug is 'The routine the workout followed, if any.';
 comment on column public.set_log.routine_version is 'Its version number.';
 comment on column public.set_log.routine_session is 'The routine session the workout followed, if any.';
-comment on column public.set_log.slot_id is 'The slot the set filled, if any.';
 comment on column public.set_log.source is 'ref_workout_sources slug. Null = entered by hand.';
 
 comment on column public.exercise_library.is_starter is 'True for a shared starter, false for the user''s own exercise.';

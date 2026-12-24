@@ -1,7 +1,7 @@
 -- Tables, reference and starter data, row level security and access.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(19);
+select plan(20);
 
 -- Rows belong to a user. The test runs as the database owner, signed in as this user.
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000a', 'test@example.com');
@@ -12,7 +12,7 @@ select tables_are(
     array[
         'ref_load_types', 'ref_laterality_types', 'ref_workout_sources', 'ref_log_formats', 'ref_session_types',
         'profiles', 'exercises', 'exercise_relationships', 'exercise_notes',
-        'routines', 'routine_versions', 'routine_sessions', 'routine_exercises', 'slot_assignments',
+        'routines', 'routine_versions', 'routine_sessions', 'routine_exercises', 'routine_schedules',
         'programs', 'cycles', 'prescriptions',
         'workout_sessions', 'sets', 'rep_max_records'
     ]
@@ -78,6 +78,14 @@ update exercises set name = 'Renamed' where slug = 'sample';
 select ok(
     (select updated_at > '2000-01-01' from exercises where slug = 'sample'),
     'editing an exercise sets updated_at'
+);
+select is_empty(
+    $$select c.relname from pg_class as c
+      where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+        and exists (select 1 from pg_trigger as t where t.tgrelid = c.oid and not t.tgisinternal
+                    and t.tgfoid = 'public.set_updated_at'::regproc) is distinct from
+            exists (select 1 from pg_attribute as a where a.attrelid = c.oid and a.attname = 'updated_at')$$,
+    'every table with updated_at keeps it current, and only those have the trigger'
 );
 
 select throws_ok(

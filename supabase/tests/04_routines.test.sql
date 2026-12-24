@@ -2,7 +2,7 @@
 -- Workouts link to a routine session, and the link can change later.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(24);
+select plan(26);
 
 -- Rows belong to a user. The test runs as the database owner, signed in as this user.
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000a', 'test@example.com');
@@ -46,8 +46,8 @@ select results_eq(
     $$values (1, 'add lunges')$$, 'still one version, with the new note'
 );
 select results_eq(
-    $$select exercise_slug from current_routine_exercises order by position$$,
-    $$values ('back_squat'), ('leg_curl'), ('lateral_lunge')$$, 'its slots replaced, in order'
+    $$select exercise_slug from current_routine_exercises order by exercise_slug$$,
+    $$values ('back_squat'), ('lateral_lunge'), ('leg_curl')$$, 'its exercises replaced'
 );
 
 select throws_like(
@@ -95,8 +95,8 @@ select throws_like(
     'routine versions are frozen%', 'versions cannot be deleted'
 );
 select throws_like(
-    $$update routine_exercises set suggested_order = 9$$,
-    'routine_exercises rows are append-only%', 'slots cannot be edited directly'
+    $$update routine_exercises set exercise_id = exercise_id$$,
+    'routine_exercises rows are append-only%', 'a session''s exercises cannot be edited directly'
 );
 
 -- workouts ---------------------------------------------------------------------
@@ -127,18 +127,20 @@ select lives_ok(
     'a workout can be relinked to the new version'
 );
 select results_eq(
-    $$select exercise_slug, slot_id is not null, routine_version from set_log order by set_id$$,
-    $$values ('back_squat', true, 2::smallint), ('leg_curl', false, 2::smallint)$$,
-    'its sets follow: a set fills a slot only if its exercise is in the session'
+    $$select exercise_slug, routine_version from set_log order by set_id$$,
+    $$values ('back_squat', 2::smallint), ('leg_curl', 2::smallint)$$,
+    'its sets follow the new version'
 );
 select lives_ok(
     $$select link_workout((select max(id) from workout_sessions), null)$$,
     'and unlinked'
 );
-select throws_like(
-    $$update sets set routine_exercise_id = (select min(id) from routine_exercises)$$,
-    'slot % is not in the routine session of workout %', 'a set cannot fill a slot outside its workout''s session'
+select results_eq(
+    $$select count(routine_version)::integer from set_log$$, $$values (0)$$,
+    'unlinked, its sets follow no routine'
 );
+select hasnt_column('sets', 'routine_exercise_id', 'a set is not matched to a routine exercise');
+select hasnt_column('routine_exercises', 'suggested_order', 'a session''s exercises have no order');
 
 select * from finish();
 rollback;

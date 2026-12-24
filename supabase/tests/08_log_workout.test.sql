@@ -76,10 +76,10 @@ select throws_like($$select log_workout(pg_temp.w('{"session": "lower"}') - 'typ
 select is(log_workout(pg_temp.w('{"routine": "base", "routine_session": "Leg day", "external_id": "planned"}') - 'type') ->> 'session_type',
     'lower', 'with a routine session, the type comes from it');
 select results_eq(
-    $$select routine_slug, routine_version, routine_session, bool_or(slot_id is not null) from set_log
+    $$select routine_slug, routine_version, routine_session, count(*)::integer from set_log
       where workout_session_id = (select id from workout_sessions where external_id = 'planned')
         and exercise_slug = 'back_squat' group by 1, 2, 3$$,
-    $$values ('base', 1::smallint, 'Leg day', true)$$, 'the current version, and the set fills its slot'
+    $$values ('base', 1::smallint, 'Leg day', 1)$$, 'the current version of the routine'
 );
 select throws_like($$select log_workout(pg_temp.w('{"routine": "nope", "routine_session": "x", "external_id": "x"}'))$$, 'unknown routine nope', 'the routine must exist');
 select throws_like($$select log_workout(pg_temp.w('{"routine": "base", "routine_session": "Arm day"}'))$$, 'routine base has no session Arm day', 'and have the session');

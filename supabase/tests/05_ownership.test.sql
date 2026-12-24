@@ -3,7 +3,7 @@
 -- by the database owner.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(37);
+select plan(36);
 
 -- Two users, a and b, with the same exercise slug and routine slug.
 insert into auth.users (id, email) values
@@ -86,12 +86,6 @@ select throws_ok(
       select '00000000-0000-0000-0000-00000000000a', session_type_id, current_date, id from routine_sessions
       where user_id = '00000000-0000-0000-0000-00000000000b'$$,
     '23503', null, 'a workout cannot link to another user''s routine session'
-);
-select throws_ok(
-    $$insert into slot_assignments (user_id, routine_exercise_id, exercise_id, effective_from, reason)
-      select '00000000-0000-0000-0000-00000000000a', id, exercise_id, current_date, 'alternative' from routine_exercises
-      where user_id = '00000000-0000-0000-0000-00000000000b'$$,
-    '23503', null, 'a slot assignment cannot hang under another user''s slot'
 );
 select set_config('tracker.committing_routine_version', 'on', true);
 select throws_ok(

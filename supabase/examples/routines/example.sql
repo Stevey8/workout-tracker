@@ -1,5 +1,5 @@
 -- Routine "example": every session of the routine, its session type, and its
--- exercises by slug, in order.
+-- exercises by slug, in no particular order.
 --
 -- Declarative and safe to rerun. Each run compares these sessions with the
 -- current version of the routine:
@@ -48,11 +48,11 @@ begin
         raise exception 'not in the exercise library: %', unknown;
     end if;
 
-    -- Slugs to ids, keeping each session's order; the type only when it differs from the name.
+    -- Slugs to ids, sorted as current_routines sorts them; the type only when it differs from the name.
     select jsonb_build_object('sessions', jsonb_object_agg(s.key,
         jsonb_build_object('exercise_ids', coalesce(
-            (select jsonb_agg(e.id order by x.position)
-             from jsonb_array_elements_text(s.value -> 'exercises') with ordinality as x (slug, position)
+            (select jsonb_agg(e.id order by e.id)
+             from jsonb_array_elements_text(s.value -> 'exercises') as x (slug)
              inner join public.exercises as e on e.slug = x.slug and (e.user_id = person or e.user_id is null)),
             '[]'::jsonb))
         || case when s.value ->> 'type' <> s.key then jsonb_build_object('type', s.value ->> 'type') else '{}'::jsonb end
