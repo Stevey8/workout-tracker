@@ -51,5 +51,6 @@ def test_agent_request(tmp_path, monkeypatch):
     sent = []
     assert Agent(client("Hi.", sent), FakeDB()).ask("hello") == "Hi."
     tools = {t["name"]: t for t in sent[0][1]["tools"]}
-    assert set(tools) == {"get_routine", "get_history", "log_notes", "remember"}
+    assert set(tools) == {"get_routine", "get_history", "log_notes", "get_schedule", "save_schedule", "remember"}
+    assert tools["save_schedule"]["input_schema"]["properties"]["plan"]["type"] == "object"
     assert tools["log_notes"]["input_schema"]["required"] == ["notes"]

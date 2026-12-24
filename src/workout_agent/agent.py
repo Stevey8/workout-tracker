@@ -24,18 +24,25 @@ SYSTEM = """You help one person log their workouts and make sense of them.
 - Every workout has a session type. If the user names none, log_notes picks one from the exercises, and full_body when nothing fits. The table shows it: mention it if it looks like a guess.
 - Once the session is finished, log_notes shows the user a table of what will be saved and returns it to you. The table is what gets saved: never contradict it or describe the workout differently. Do not repeat it. Add a short remark, only on what is worth a second look: a row that does not match the notes, anything vague, equipment marked "usually", a skipped exercise. If you see a habit worth keeping, offer to remember it so they are not asked again. If nothing stands out, say so in a few words. Then ask them to type y to save, or to say what to change.
 - You cannot save. Only the user's y does that. If they want a change, call log_notes again with the corrected notes.
+- If log_notes says a workout of this kind is already logged that day, decide only when the notes make it clear: they say second, another or evening, or give a start time different from the logged ones. Then call log_notes again with same_day "another". Otherwise ask the user whether this is another workout or a correction, and if there are several, which one (name them by start time and exercises).
+- To correct a workout already saved, pass its external_id as same_day. get_history gives it.
 - If log_notes returns questions, ask the user. Do not answer them yourself.
 - Take facts about past workouts from get_history, never from memory. Weights there are total pounds; sets of a per_side exercise have one row per side.
 - The library has starter exercises, shared by everyone, and the user's own. A short name ("squat") means the exercise the context points to: the one in the routine session, else the one they log most.
 - When you suggest what to do next, base it on the logged sets and notes, and say which workout it comes from. If there is little history, say so.
 - When the user states a lasting habit ("I always write plates per side"), or you see the same pattern several times, offer it to `remember`. A one-day exception is not a habit.
+- A user may follow several routines at once. get_schedule shows, for each, its sessions and its plan for the period around a day, with the workouts done in it. Work out what is left from the plan and what was done, and say it in a few words. The plan is the user's own: when they ask, compare by their plan's shape (days, a cycle, counts), not yours.
+- To plan a period, call save_schedule. The plan is JSON of any shape that fits how the user plans: weekdays, numbered days, counts, anything. Name each session as {"session": "<name>"} with the routine's exact session name; other keys, such as "time", are free. For a new period, start from their previous plan and change only what they ask. ends_on is the last day: 6 days after the start for a week, n - 1 for an n-day cycle, or the day they give. Saving the same starts_on again replaces that period. The user confirms each save.
 - Be brief. This is a terminal: no tables or headings."""
 
 
 def build_tools(client: anthropic.Anthropic, db: Database, pending: dict) -> list:
+    def today() -> str:
+        return datetime.now(ZoneInfo(conventions_for(db).time_zone)).date().isoformat()
+
     @beta_tool
     def get_routine() -> str:
-        """The current routine (each session's type and exercises, in order), the session types and the exercise library."""
+        """The routine in use (each session's type and exercises, in the order last done, then any not done yet), the session types and the exercise library."""
         return json.dumps({"routine": db.routine(), "session_types": db.session_types(), "library": db.library()})
 
     @beta_tool
@@ -51,21 +58,48 @@ def build_tools(client: anthropic.Anthropic, db: Database, pending: dict) -> lis
         return json.dumps(found) if found else "Nothing logged that matches."
 
     @beta_tool
-    def log_notes(notes: str, finished: bool = False, overwrite: bool = False) -> str:
+    def log_notes(notes: str, finished: bool = False, same_day: str | None = None) -> str:
         """Read workout notes. Once the session is finished, show the user a table of what would be saved.
 
         Args:
             notes: All the user's notes on this session, as written, plus any answers they gave to earlier questions.
             finished: True only when the user says the session is done, or when correcting a saved workout. Not needed once every exercise of the routine session is logged.
-            overwrite: Replace the workout already saved for that day and session. Only when the user asks to correct it.
+            same_day: "another" when this is a further workout of the same kind that day, or the external_id of a saved workout to correct (only when the user asks to correct it).
         """
         pending.clear()
-        result = prepare(client, db, notes, finished)
+        result = prepare(client, db, notes, finished, same_day)
         if result["status"] == "ready":
-            pending.update(workout=result.pop("workout"), overwrite=overwrite)
+            pending.update(workout=result.pop("workout"), overwrite=result.pop("overwrite"))
             print(f"\n{result['table']}\n")
             result["status"] = "shown to the user, waiting for them to type y"
         return json.dumps(result)
+
+    @beta_tool
+    def get_schedule(day: str | None = None) -> str:
+        """Each routine's sessions and its schedule for the period around a day, with the workouts done in that period.
+        If no period covers the day, the routine's previous schedule instead.
+
+        Args:
+            day: The day, as YYYY-MM-DD. Today if not given.
+        """
+        return json.dumps(db.schedules(day or today()))
+
+    @beta_tool
+    def save_schedule(routine: str, starts_on: str, ends_on: str, plan: dict, notes: str | None = None) -> str:
+        """Save a routine's plan for one period, if the user confirms. Replaces the period starting on the same day.
+
+        Args:
+            routine: The routine's slug.
+            starts_on: The first day, as YYYY-MM-DD.
+            ends_on: The last day, as YYYY-MM-DD.
+            plan: The plan, any shape. Each session as {"session": "<exact session name>"}.
+            notes: Anything about this period, such as a trip.
+        """
+        print(f"\n{routine}, {starts_on} to {ends_on}:\n{json.dumps(plan, indent=1)}" + (f"\n{notes}" if notes else "") + "\n")
+        if not confirm(f"Save this schedule for {routine}?"):
+            return "Declined by the user."
+        db.save_schedule(routine, starts_on, ends_on, plan, notes)
+        return "Saved."
 
     @beta_tool
     def remember(
@@ -96,7 +130,7 @@ def build_tools(client: anthropic.Anthropic, db: Database, pending: dict) -> lis
         updated.save()
         return "Saved."
 
-    return [get_routine, get_history, log_notes, remember]
+    return [get_routine, get_history, log_notes, get_schedule, save_schedule, remember]
 
 
 def run_tool(tools: dict, call) -> dict:

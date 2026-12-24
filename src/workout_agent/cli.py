@@ -37,7 +37,7 @@ def log(agent: Agent, args: list[str]) -> None:
         print("Paste your notes, then Ctrl-D on an empty line:")
         notes = sys.stdin.read()
         sys.stdin = open("/dev/tty")  # stdin has ended, and the questions below need it
-    replace = " It replaces the workout already saved for that day and session." if "--overwrite" in args else ""
+    replace = " It corrects a workout already saved for that day." if "--overwrite" in args else ""
     converse(agent, f"Log this workout. These notes are the whole session.{replace}\n\n{notes}", until_saved=True)
 
 
