@@ -1,83 +1,47 @@
 # workout-tracker
 
 A workout tracker backend on Supabase: Postgres, Auth and row level security.
-The database holds a shared starter library and each user's own exercises, their
-routines and every version of them, and the log of every workout. A small Python
-agent on top logs workouts from plain notes and answers questions about them.
-There is no app yet: the rest is tables, views and functions, reachable from the
-Supabase API as a signed-in user, or with full access as the project owner.
+It holds a shared starter library, each user's own exercises, routines and
+schedules, and every workout they log. A small Python agent logs workouts from
+plain notes and answers questions about them. There is no app yet.
 
 ## Layout
 
 ```
 supabase/migrations/     the schema, as versioned migrations
 supabase/tests/          pgTAP tests
-supabase/examples/       example user, library, routine and workout files to load and copy
+supabase/examples/       example user, library, routine, schedule and workout files to load and copy
 supabase/scripts/        my own library, routine and workout files (ignored by Git)
 supabase/config.jsonc    local Supabase settings
 src/workout_agent/       the Python agent: log from notes, ask questions
 tests/                   its tests, no network
 evals/                   how well it reads real notes (the notes are ignored by Git)
 conventions.example.json how one user writes their logs
-reference/glossary.md    what each term means: routine, slot, composite, cycle, ...
+reference/glossary.md    what each table and field means
 reference/erd.mmd        the schema as a Mermaid ER diagram
 ```
 
-## Architecture
+## Schema
 
-New to the terms? Start with [reference/glossary.md](reference/glossary.md). Every table and
+What each table and field means is in [reference/glossary.md](reference/glossary.md);
+[reference/erd.mmd](reference/erd.mmd) has every table and column. Every table and
 column also has a comment in the database, shown in the Supabase Table Editor.
 
-```
-exercise library  ->  routine      ->  workout session  ->  sets
-(starters + own,      (versions,       (a session type,
- relationships)        sessions,        maybe a routine
-                       slots)           session)
-```
+### Users and their rows
 
-### Layers
-
-| Layer | Tables | Holds |
-| --- | --- | --- |
-| Library | `exercises`, `exercise_notes`, `exercise_relationships` | What exercises exist and what a set of each records: starters shared by everyone, plus each user's own. |
-| Routine | `routines`, `routine_versions`, `routine_sessions`, `routine_exercises`, `slot_assignments` | Session templates: which exercises (slots) each session has, in order. No sets, reps or loads. |
-| Workout | `workout_sessions` | One workout: its date, its session type, and the routine session it followed, if any. |
-| Log | `sets` | One row per set actually performed, or per side of it for a `per_side` exercise. |
-| Program | `programs`, `cycles`, `prescriptions`, `rep_max_records` | Placeholders for planned doses and rep maxes. Nothing writes to them yet. |
-
-`profiles` holds per-user settings: for now the time zone, which turns
-`performed_at` into `session_date` and decides "today". No row means
-America/New_York.
-
-### Data model
-
-A snowflake schema: `sets` is the fact table, one row per set performed. Its
-dimensions are the workout session (out to its session type, and to the routine
-session, version and routine it followed), the exercise (out to its log format and
-laterality), the slot it filled and the load type. The `ref_` tables are the outer
-dimensions. [reference/erd.mmd](reference/erd.mmd) has every table and column.
-
-### Starters and users' own rows
-
-Users are Supabase Auth users (`auth.users`); their settings are in `profiles`.
-
+- **Users** are Supabase Auth users (`auth.users`). `profiles` holds their time
+  zone, which decides `session_date` and "today"; no row means America/New_York.
 - **Starter rows** (`user_id` null) in `exercises`, `ref_session_types` and
-  `exercise_relationships` are shared by every user and read-only to them. A user
-  logs and plans with a starter as it is, and keeps their own notes and cues on
-  it in `exercise_notes`. Starters change only through a migration (with
-  `tracker.maintenance` on); a trigger refuses anything else, the project owner
-  included.
-- **Every other row has `user_id`,** which defaults to the signed-in user
-  (`auth.uid()`). Slugs are unique per user and cannot repeat a starter's slug,
-  so `back_squat` always means the starter.
+  `exercise_relationships` are shared by every user and read-only to them. They
+  change only through a migration, with `tracker.maintenance` on.
+- **Every other row has `user_id`,** defaulting to the signed-in user
+  (`auth.uid()`). Slugs are unique per user and cannot repeat a starter's, so
+  `back_squat` always means the starter.
 - **Row level security** gives a signed-in user the starters and their own rows,
-  in every table and view. Rows for someone else are refused.
-- **Composite foreign keys** (`id, user_id`) keep rows from mixing users: a set
-  can only use its user's workout and slot, a workout its user's routine session.
-  A link to an exercise or a session type may point at a starter; RLS checks that
-  it is a starter or the user's own. Foreign key checks ignore RLS, so these hold
-  even for the project owner.
-- **Deleting a user deletes all of their rows,** routine versions included.
+  in every table and view.
+- **Composite foreign keys** (`id, user_id`) keep rows from mixing users, even
+  for the project owner.
+- **Deleting a user deletes all of their rows.**
 
 ### Access
 
@@ -85,168 +49,34 @@ Users are Supabase Auth users (`auth.users`); their settings are in `profiles`.
 | --- | --- | --- |
 | Project owner | Dashboard, SQL editor, `npx supabase … --remote`, service role key | Everything. RLS does not apply. |
 | Signed-in user, or an app or agent acting for them | Supabase API with the anon key plus the user's access token | Starters and their own rows |
-| Anyone else | Supabase API with the anon key alone | Nothing: `anon` has no table access at all |
+| Anyone else | Supabase API with the anon key alone | Nothing |
 
-On top of RLS, least privilege: `anon` has no grants, signed-in users cannot
-write the shared `ref_` tables or truncate (which RLS does not cover), and the
-functions they can call are `log_workout`, `commit_routine_version`,
-`link_workout`, `create_routine_from_session` and `suggest_exercises`. The service
-role key bypasses everything, so it never goes into a frontend or a repo.
+Signed-in users cannot write the `ref_` lookup tables or truncate, and can call
+only the functions below. The service role key bypasses everything, so it never
+goes into a frontend or a repo.
 
-### Lookup lists
+### Functions
 
-Tables starting with `ref_` hold reference data, so they sit together in the
-Table Editor.
+| Function | Does |
+| --- | --- |
+| `commit_routine_version(routine_slug, body, change_note, routine_user)` | The only way to write a routine version. Edits the latest version in place until a workout follows it, then commits a new one. |
+| `log_workout(workout, overwrite)` | Saves a whole workout or nothing, in standard values (total load, one row per set and side). Its format is in [the migration](supabase/migrations/20261221180000_functions_and_views.sql). |
+| `save_routine_schedule(routine_slug, starts_on, ends_on, plan, notes, routine_user)` | Saves one schedule period, replacing the one that starts the same day. |
+| `link_workout(workout, routine_session)` | Adds, changes or removes the routine session a workout followed. |
+| `create_routine_from_session(...)` | Turns a logged workout into a routine session. |
+| `suggest_exercises(typed)` | The closest exercises by spelling (`pg_trgm`), for typos. It suggests, never switches. |
 
-| Table | Values of | Rows |
-| --- | --- | --- |
-| `ref_log_formats` | `exercises.log_format` | `weight_reps`, `bodyweight_reps`, `carry`, `hold`, `cardio` |
-| `ref_laterality_types` | `exercises.laterality` | `bilateral`, `per_side`, `alternate_side` |
-| `ref_load_types` | `sets.load_type` | `barbell`, `dumbbell_pair`, `machine`, `band`, … (13) |
-| `ref_workout_sources` | `sets.source_id` | `apple_health`; no source means entered by hand |
-| `ref_session_types` | `workout_sessions` and `routine_sessions` | 16 starters (`lower`, `upper`, `core`, `full_body`, `plyo`, `run`, `mobility_stretch`, …) plus each user's own |
-
-The first three are keyed by their value as text (`id`), so a row that uses one
-stores the readable value itself. The project owner changes them with a migration;
-a rename updates the rows that use it, and a value in use cannot be deleted.
-Session types have a `slug`, a `name` and a `category` (`strength`, `power`,
-`cardio`, `mobility`). A user adds their own type as a row with their `user_id`.
-
-### Log formats
-
-A log format says what a set of an exercise records. Two rules:
-
-1. A set has at least one of the format's `measures`, and no others.
-2. `load` is `required`, `optional` or `none`. Required means the equipment
-   (`load_type`) is named. The weight may always be unknown.
-
-| Format | measures | load |
-| --- | --- | --- |
-| `weight_reps` | reps | required |
-| `bodyweight_reps` | reps | optional |
-| `carry` | duration, distance | required |
-| `hold` | duration | optional |
-| `cardio` | duration, distance | none |
-
-These rows are reference data in the migrations. A new format is a new row, with
-no code change.
-
-An exercise with `is_composite` is a fixed sequence logged as one thing (such as
-a wrist circuit): its reps are rounds, and its parts are in its `description`.
-
-### Laterality
-
-Each exercise has a `laterality`:
-
-- `bilateral`: both sides work together, as in a squat or bench press.
-- `per_side`: each side is worked on its own. Two target sets mean two per side,
-  logged as four rows: sets 1 and 2, each with `side` `left` and `right`.
-- `alternate_side`: sides alternate within a set, and reps are the total. Twelve
-  reps are six per side.
-
-`sets.side` is required for `per_side` and null for the others. That rule is
-`side_mode` in `ref_laterality_types`, checked by the same trigger as the metrics.
-
-### Exercise relationships
-
-`exercise_relationships` links two exercises:
-
-- `progression`: from easier to harder. Read backwards, it is a modification;
-  the `exercise_links` view shows both directions.
-- `alternative`: either can stand in for the other (stored once, smaller id first).
-- `component`: the second is a part of the first, a composite exercise.
-
-Starter relationships are shared; a user can add their own, also between starters.
-
-### Routines
-
-A routine changes while the workouts done under it must not. So what is stored
-is split by how it changes, and what is read is computed from that.
-
-| | Kind | Holds |
-| --- | --- | --- |
-| `routines` | table | One row per routine: `slug` (permanent), `name` (display). Edited in place. |
-| `routine_versions` | table | One row per version, numbered, with a `change_note`. |
-| `routine_sessions` | table | The sessions of a version, each with a `name` and a session type (not null). |
-| `routine_exercises` | table | The slots of a session: one exercise each, with a suggested order. |
-| `slot_assignments` | table | Later swaps of a slot's exercise, from a date on. Only added to. |
-| `current_routines` | view | Each routine's latest version, its sessions, and when it was started and last used. |
-| `current_routine_sessions` | view | Each session of the current version: its type, exercises, times done, last done. |
-| `current_routine_exercises` | view | Each slot of the current version, in order, with its exercise today. |
-
-`commit_routine_version(routine_slug, body, change_note, routine_user)` is the
-only way to write a version. The body lists each session's exercise ids, and its
-type when that differs from the session's name:
+A routine version's body lists each session's exercise ids, and its type when
+that differs from the session's name:
 
 ```json
 {"sessions": {"leg": {"type": "lower", "exercise_ids": [1, 2, 3]}, "core": {"exercise_ids": [4, 5]}}}
 ```
 
-It checks the body, the exercises and the session types. While no workout follows
-the latest version, it rewrites that version in place; after that, it commits a
-new one, so past workouts keep what they followed. When a routine was started and
-last used come from its workouts (`routine_version_dates`), never typed in. Create
-the routine in `routines` first. `routine_user` defaults to the signed-in user;
-scripts run as the project owner pass it.
+`routine_user` defaults to the signed-in user; scripts run as the project owner
+pass it.
 
-### Workout sessions
-
-Every workout has a session type. It may also follow a routine session, and then
-it takes that session's type, and each of its sets is matched to the slot for its
-exercise. The link is optional and can change later: `link_workout(workout, routine
-session)` adds, changes or removes it, and rematches the sets.
-`create_routine_from_session` turns a logged workout into a routine session.
-
-### Load convention
-
-Sets store one load as two columns:
-
-- `load_lb`: the total external load in pounds. Bodyweight never counts. A barbell
-  includes the bar, and a `dumbbell_pair` or `kettlebell_pair` counts both.
-  Negative means assistance. Never 0.
-- `load_type`: one of the `ref_load_types` rows, such as `barbell`, `dumbbell_pair`,
-  `machine` or `band`.
-
-Both null means no external load. A `load_type` without `load_lb` means the set was
-loaded and the weight is not known: the agent asks for it once, then saves it blank.
-Pounds only. Anything extra, such as a plate hung from the elbow,
-goes in `notes`.
-
-| Example | `load_lb` | `load_type` |
-| --- | --- | --- |
-| Back squat, 60 lb per side on a 45 lb bar | 165 | `barbell` |
-| Bulgarian split squat, 30 lb dumbbell per hand | 60 | `dumbbell_pair` |
-| Push-up | null | null |
-| Assisted pull-up, 40 lb machine assist | -40 | `machine` |
-| Pallof press on a cable, weight not recorded | null | `cable` |
-
-### Validation
-
-A trigger checks each set against its exercise's log format and laterality. It
-names no exercise or format, so adding one needs no change to it.
-
-### Flow
-
-1. **Save a routine version:** `select commit_routine_version('base', '{...}', 'note');`
-2. **Log a workout:** `log_workout(workout, overwrite)` saves the whole workout or
-   nothing. The workout names `routine` and `routine_session`, or just a `type`
-   (`full_body` when neither is given), and lists its sets by exercise slug.
-   It takes standard values only (total load, one row per set and side), so any
-   shorthand is converted before the call. Its format is described in
-   [the migration](supabase/migrations/20261221180000_functions_and_views.sql).
-
-Inserting into `workout_sessions` and `sets` directly works too: as a signed-in
-user, `user_id` fills itself in. See
-[supabase/examples/workouts/example.sql](supabase/examples/workouts/example.sql).
-
-Past workouts with no routine go in through a copy of
-[supabase/examples/workouts/backfill.sql](supabase/examples/workouts/backfill.sql),
-one file per week, safe to edit and rerun. An exercise missing from the library
-stops the run and is reported with the closest ones, from
-`suggest_exercises(typed)`. That compares spelling (`pg_trgm`), not meaning, so it
-suggests and never switches.
-
-### Querying
+### Views
 
 The views run under the same RLS as the tables:
 
@@ -256,7 +86,8 @@ The views run under the same RLS as the tables:
 | `exercise_links` | Relationship between two exercises, read in both directions |
 | `current_routines` | Routine, with its latest version, its sessions, when it was started and last used |
 | `current_routine_sessions` | Session of a current routine, with its type, exercises, how often and when it was last done |
-| `current_routine_exercises` | Slot of each session of a current routine, in order, with its exercise |
+| `current_routine_exercises` | Exercise of each session of a current routine |
+| `routine_schedule_progress` | Schedule period, with its plan and the workouts done in it |
 | `set_log` | Set performed, with its workout, session type, routine session and exercise |
 
 ```sql
@@ -266,16 +97,13 @@ from set_log where exercise_slug = 'back_squat'
 order by performed_at desc, set_number, side limit 20;
 ```
 
-An app or agent acting for a user (logging sets, building a Notion page,
-sending a reminder) uses the Supabase API with that user's access token, so it
-can only ever see and write that user's data:
+An app or agent acting for a user uses the Supabase API with that user's access
+token, so it only ever sees and writes that user's data:
 
 ```sh
 curl "$SUPABASE_URL/rest/v1/set_log?exercise_slug=eq.back_squat&order=performed_at.desc" \
   -H "apikey: $SUPABASE_ANON_KEY" -H "Authorization: Bearer $USER_ACCESS_TOKEN"
 ```
-
-A pre-workout brief with targets is planned.
 
 ## Agent
 
@@ -303,18 +131,14 @@ Notes: back_squat: progress to 60x7
 Split squat on an EZ bar today, so 2 x 20 + 20 = 60 lb. Type y to save.
 ```
 
-The table is the truth: it is built by code from the exact rows to be saved.
-Claude's remark only points at it: a swap, something vague, a habit worth
-remembering. Only the user's `y`, handled by code, saves. Claude cannot.
+The table is built by code from the exact rows to be saved; Claude's remark only
+points at it. Only the user's `y`, handled by code, saves. Claude cannot.
 
-A short name means the exercise the context points to: "squat" in a routine
-session that has `back_squat` is the back squat. A workout follows the routine
-only when the notes name one of its sessions, or do its exercises; otherwise
-Claude picks a session type from what was done, helped by the type each exercise
-was usually logged under, and `full_body` when nothing fits.
-
-A session can be logged bit by bit. The table comes once every exercise of its
-routine session is logged, or when the user says they are done.
+A workout follows a routine session only when the notes name it or do its
+exercises; otherwise Claude picks a session type, `full_body` when nothing fits.
+A session can be logged bit by bit: the table comes once every exercise of its
+routine session is logged, or when the user says they are done. How a workout's
+key is built is under `external_id` in the [glossary](reference/glossary.md).
 
 | Step | Where | By |
 | --- | --- | --- |
@@ -325,16 +149,16 @@ routine session is logged, or when the user says they are done.
 | Type `y` | `cli.py` | The user |
 | Check and save, all or nothing | `log_workout` | Postgres |
 
-Both commands run the agent (`agent.py`): Claude picks from four tools
-(`get_routine`, `get_history`, `log_notes`, `remember`) until it can answer.
-`remember` asks the user inside the tool before it changes anything.
+Both commands run the agent (`agent.py`): Claude picks from six tools
+(`get_routine`, `get_history`, `log_notes`, `get_schedule`, `save_schedule`,
+`remember`) until it can answer. `get_schedule` shows each routine's plan for the
+period and what was done, so the agent can say what is left. `remember` and
+`save_schedule` ask the user before they change anything. The agent signs in as
+the user, so row level security applies to it.
 
 How someone writes their logs is data, in `conventions.json` (copy
 `conventions.example.json`): default sets, per side or total, bar weights, usual
-equipment, nicknames. `remember` adds to it. The database only gets standard
-values. The time zone comes from the user's profile, else from the conventions.
-
-The agent signs in as the user, so row level security applies to it.
+equipment, nicknames. `remember` adds to it.
 
 ```sh
 cp .env.example .env                          # fill in
@@ -352,7 +176,9 @@ uv run --env-file .env python evals/run.py    # calls the Claude API
 | Reference values and starters | `supabase/migrations/` | A new migration with the `insert`, with `tracker.maintenance` on for starters |
 | Exercise library | `supabase/scripts/library/*.sql` (not in Git) | Edit the file, run it |
 | Routines | `supabase/scripts/routines/<routine>.sql` (not in Git) | Edit the file, run it |
+| Schedules | the database; usually planned with the agent | `save_schedule` in chat, or a script as in `supabase/examples/schedules/` |
 | Workouts and sets | the database only | Logged by the agent or an app, or by scripts as in `supabase/examples/workouts/`; never in Git |
+| Past workouts | a copy of `supabase/examples/workouts/backfill.sql`, one file per week | Edit the file, run it |
 
 The library and routine files are declarative and safe to rerun: each describes
 how things should be, and a run only changes what differs. A library file upserts
@@ -363,7 +189,7 @@ databases. Starters need no library row.
 
 Before adding a starter in a later migration, check users' slugs: a user who
 already has it is merged into the new starter with `merge_into_starter` (or
-`merge_session_type_into_starter`), which moves their sets, slots and notes.
+`merge_session_type_into_starter`).
 
 Scripts run as the project owner, so each one names the user it writes for by
 email, through `user_id_for('you@example.com')`. Copy the files in
@@ -389,7 +215,7 @@ npx supabase db reset  # recreate the database from the migrations
 npx supabase test db   # run the pgTAP tests, on a freshly reset database
 
 # try it with the example data
-for f in demo_user library/example routines/example workouts/example workouts/backfill; do
+for f in demo_user library/example routines/example schedules/example workouts/example workouts/backfill; do
   npx supabase db query -f supabase/examples/$f.sql
 done
 npx supabase db query "select * from set_log" -o table
